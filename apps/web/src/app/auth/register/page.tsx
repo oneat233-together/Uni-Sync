@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Sparkles, User, Phone, IdCard, ChevronRight, Eye } from "lucide-react";
+import { Sparkles, User, Phone, Mail, IdCard, ChevronRight, Eye } from "lucide-react";
 import { register } from "@/lib/api-client";
 import { useToast } from "@/components/toast-provider";
 
@@ -15,6 +15,7 @@ export default function RegisterPage() {
     name:       "",
     studentId:  "",
     phone:      "+233",
+    email:      "",
   });
 
   const set = (k: string) => (
@@ -30,10 +31,13 @@ export default function RegisterPage() {
         name:      form.name.trim(),
         studentId: form.studentId.trim(),
         phone:     form.phone.trim(),
+        email:     form.email.trim(),
       };
       const res = await register(payload);
       sessionStorage.setItem("otp_phone",  form.phone.trim());
       sessionStorage.setItem("otp_userId", res.userId);
+      sessionStorage.setItem("otp_delivery", res.deliveryChannel);
+      sessionStorage.setItem("otp_email", res.deliveryChannel === "email" ? form.email.trim() : "");
       if (res.developmentOtp) {
         setShowDevOtp(true);
         toast(`Dev OTP: ${res.developmentOtp}`, "info");
@@ -92,6 +96,22 @@ export default function RegisterPage() {
             <label><Phone size={13} style={{ verticalAlign: "-2px", marginRight: 5 }} />Phone (Ghana)</label>
             <input required type="tel" placeholder="+233244000000" value={form.phone} onChange={set("phone")} />
           </div>
+
+          <div className="field">
+            <label><Mail size={13} style={{ verticalAlign: "-2px", marginRight: 5 }} />Email for OTP fallback</label>
+            <input
+              required
+              type="email"
+              autoComplete="email"
+              placeholder="you@example.com"
+              value={form.email}
+              onChange={set("email")}
+            />
+          </div>
+
+          <p className="muted" style={{ margin: 0, fontSize: "0.8rem" }}>
+            We send your verification code by SMS first and use email if SMS delivery fails.
+          </p>
 
           <p className="muted" style={{ margin: 0, fontSize: "0.8rem" }}>
             Student accounts are created here. Staff and representative access is provisioned by an administrator.

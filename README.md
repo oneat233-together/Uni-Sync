@@ -67,9 +67,11 @@ The root [`render.yaml`](./render.yaml) defines the web, API, and Core services.
 1. In Render, create a Blueprint from this GitHub repository and select `render.yaml`.
 2. Enter the secret values requested by the Blueprint in Render's dashboard. Set the same Supabase pooled `DATABASE_URL` on API and Core, and set API `DIRECT_URL` from the Supabase direct connection. Keep service keys private.
 3. Complete Supabase schema review/application separately as above; the Blueprint intentionally does not run `db push`.
-4. Configure external provider credentials (Arkesel and Paystack) and Supabase Storage. AI/Gmail/ONLYOFFICE features also need their providers configured where used.
+4. Configure Arkesel and Paystack, Supabase Storage, and Gmail OAuth credentials plus a verified sender address. Registration sends OTP by SMS first and falls back to Gmail when SMS delivery fails.
 
 For services created manually in Render, use the matching `buildCommand` and `startCommand` from `render.yaml` and set `NODE_VERSION=22`. These are pnpm workspaces; a build log that still says `npm install` means the service is not using those settings and will not install workspace dependencies such as `@types/node`.
+
+Keep each service's build and start commands paired: API build with `corepack pnpm --filter @unisync/api start`, and Web build with `corepack pnpm --filter @unisync/web start`. An API build followed by the Web start command causes Next.js to fail because no `.next` build was created. Set `NODE_ENV` to exactly `production`.
 
 The production environment examples under `apps/api`, `apps/web`, and `services/core` contain placeholders only. Do not copy real secrets into them or commit populated `.env` files. Render environment values are separate from local `.env` files.
 

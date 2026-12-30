@@ -10,6 +10,10 @@ describe("API production configuration", () => {
 
     expect(missing).toContain("DATABASE_URL");
     expect(missing).toContain("ARKESEL_API_KEY");
+    expect(missing).toContain("GOOGLE_CLIENT_ID");
+    expect(missing).toContain("GOOGLE_CLIENT_SECRET");
+    expect(missing).toContain("GOOGLE_REFRESH_TOKEN");
+    expect(missing).toContain("GMAIL_FROM");
     expect(missing).toContain("SUPABASE_SERVICE_ROLE_KEY");
     expect(missing).toContain("PAYSTACK_WEBHOOK_SECRET");
   });
@@ -24,6 +28,10 @@ describe("API production configuration", () => {
       SUPABASE_URL: "https://project.supabase.co",
       SUPABASE_SERVICE_ROLE_KEY: "test-service-role-key",
       ARKESEL_API_KEY: "test-sms-key",
+      GOOGLE_CLIENT_ID: "test-google-client-id",
+      GOOGLE_CLIENT_SECRET: "test-google-client-secret",
+      GOOGLE_REFRESH_TOKEN: "test-google-refresh-token",
+      GMAIL_FROM: "notifications@example.test",
       PAYSTACK_SECRET_KEY: "test-paystack-key",
       PAYSTACK_WEBHOOK_SECRET: "test-webhook-secret",
       AI_CONFIG_ENCRYPTION_KEY: "0123456789abcdef0123456789abcdef",

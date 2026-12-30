@@ -45,8 +45,13 @@ export async function apiRequest<T = unknown>(
 // ── Auth ──────────────────────────────────────────────────────────────────────
 
 export const register = (body: {
-  studentId: string; phone: string; name: string;
-}) => apiRequest<{ userId: string; otpSent: boolean; developmentOtp?: string }>(
+  studentId: string; phone: string; name: string; email: string;
+}) => apiRequest<{
+  userId: string;
+  otpSent: boolean;
+  deliveryChannel: "sms" | "email";
+  developmentOtp?: string;
+}>(
   "/auth/register", { method: "POST", body }
 );
 

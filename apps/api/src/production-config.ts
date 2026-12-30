@@ -36,6 +36,10 @@ export function missingApiProductionConfig(env: Environment = process.env): stri
   if (!isHttpsUrl(env.SUPABASE_URL)) missing.push("SUPABASE_URL");
   if (!env.SUPABASE_SERVICE_ROLE_KEY?.trim()) missing.push("SUPABASE_SERVICE_ROLE_KEY");
   if (!env.ARKESEL_API_KEY?.trim()) missing.push("ARKESEL_API_KEY");
+  if (!env.GOOGLE_CLIENT_ID?.trim()) missing.push("GOOGLE_CLIENT_ID");
+  if (!env.GOOGLE_CLIENT_SECRET?.trim()) missing.push("GOOGLE_CLIENT_SECRET");
+  if (!env.GOOGLE_REFRESH_TOKEN?.trim()) missing.push("GOOGLE_REFRESH_TOKEN");
+  if (!env.GMAIL_FROM?.trim()) missing.push("GMAIL_FROM");
   if (!env.PAYSTACK_SECRET_KEY?.trim()) missing.push("PAYSTACK_SECRET_KEY");
   if (!env.PAYSTACK_WEBHOOK_SECRET?.trim()) missing.push("PAYSTACK_WEBHOOK_SECRET");
   if ((env.AI_CONFIG_ENCRYPTION_KEY?.trim().length ?? 0) < 32) {

@@ -14,6 +14,8 @@ export default function VerifyPage() {
   const { toast } = useToast();
 
   const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
+  const [deliveryChannel, setDeliveryChannel] = useState<"sms" | "email">("sms");
   const [code, setCode] = useState(["", "", "", "", "", ""]);
   const [loading, setLoading] = useState(false);
   const inputs = useRef<(HTMLInputElement | null)[]>([]);
@@ -21,6 +23,10 @@ export default function VerifyPage() {
   useEffect(() => {
     const stored = sessionStorage.getItem("otp_phone");
     if (stored) setPhone(stored);
+    const storedChannel = sessionStorage.getItem("otp_delivery");
+    if (storedChannel === "email") setDeliveryChannel("email");
+    const storedEmail = sessionStorage.getItem("otp_email");
+    if (storedEmail) setEmail(storedEmail);
     inputs.current[0]?.focus();
   }, []);
 
@@ -46,6 +52,10 @@ export default function VerifyPage() {
     try {
       const res = await verifyOtp({ phone, code: entered });
       login(res.token, res.user);
+      sessionStorage.removeItem("otp_phone");
+      sessionStorage.removeItem("otp_userId");
+      sessionStorage.removeItem("otp_delivery");
+      sessionStorage.removeItem("otp_email");
       toast(`Welcome, ${res.user.name}`, "success");
       router.push("/");
     } catch (err) {
@@ -62,9 +72,12 @@ export default function VerifyPage() {
           <div className="brand-mark" style={{ width: 50, height: 50, borderRadius: 15, margin: "0 auto 14px" }}>
             <Sparkles size={22} />
           </div>
-          <h1 style={{ margin: 0, fontSize: "1.8rem", fontWeight: 800 }}>Verify phone</h1>
+          <h1 style={{ margin: 0, fontSize: "1.8rem", fontWeight: 800 }}>Verify account</h1>
           <p className="muted" style={{ margin: "6px 0 0", fontSize: "0.9rem" }}>
-            Enter the 6-digit code sent to <strong style={{ color: "var(--text)" }}>{phone || "your phone"}</strong>
+            Enter the 6-digit code sent by {deliveryChannel === "email" ? "email to" : "SMS to"}{" "}
+            <strong style={{ color: "var(--text)" }}>
+              {deliveryChannel === "email" ? email || "your email" : phone || "your phone"}
+            </strong>
           </p>
         </div>
 

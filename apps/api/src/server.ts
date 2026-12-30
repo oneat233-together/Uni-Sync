@@ -24,7 +24,7 @@ import { getPool, isDbConfigured } from "./db.js";
 import { assertApiProductionConfig } from "./production-config.js";
 import { memStore, pgStore } from "./shared/store.js";
 import { revokeOtp } from "./services/otp.js";
-import { sendOtpSms } from "./services/sms.js";
+import { sendRegistrationOtp } from "./services/registration-otp.js";
 
 declare module "@fastify/jwt" {
   interface FastifyJWT {
@@ -84,6 +84,7 @@ app.post("/auth/register", {
     studentId: z.string().min(4),
     phone: z.string().regex(/^\+?[0-9]{9,15}$/),
     name: z.string().min(2),
+    email: z.string().trim().toLowerCase().email().max(254),
   }).parse(request.body);
 
   const { pgStore, memStore } = await import("./shared/store.js");
@@ -99,26 +100,29 @@ app.post("/auth/register", {
   }
 
   const code = pgStore() ? pgStore()!.issueOtp(body.phone) : memStore()!.issueOtp(body.phone);
-  let delivery: Awaited<ReturnType<typeof sendOtpSms>>;
-  try {
-    delivery = await sendOtpSms(body.phone, code);
-  } catch (error) {
-    revokeOtp(body.phone);
-    request.log.error({ err: error }, "OTP provider request failed");
-    return reply.status(503).send({ error: "OTP delivery is unavailable; try again later" });
-  }
+  const delivery = await sendRegistrationOtp(body.phone, body.email, code, {
+    nodeEnv: process.env.NODE_ENV,
+    onError: (provider, error) =>
+      request.log.error({ err: error, provider }, "OTP delivery provider failed"),
+  });
   if (process.env.NODE_ENV === "production" && delivery.status !== "sent") {
     revokeOtp(body.phone);
+    request.log.error(
+      { deliveryChannel: delivery.channel, deliveryStatus: delivery.status },
+      "OTP delivery is unavailable",
+    );
     return reply.status(503).send({ error: "OTP delivery is unavailable; try again later" });
   }
 
+  const { email: _email, ...userInput } = body;
   const user = store
-    ? await store.createUser({ ...body, role: "student" })
-    : memStore()!.createUser({ ...body, role: "student" });
+    ? await store.createUser({ ...userInput, role: "student" })
+    : memStore()!.createUser({ ...userInput, role: "student" });
 
   return reply.code(201).send({
     userId: user.id,
     otpSent: delivery.status === "sent" || delivery.status === "queued",
+    deliveryChannel: delivery.channel,
     developmentOtp: process.env.NODE_ENV === "production" ? undefined : code,
   });
 });
