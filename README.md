@@ -69,6 +69,8 @@ The root [`render.yaml`](./render.yaml) defines the web, API, and Core services.
 3. Complete Supabase schema review/application separately as above; the Blueprint intentionally does not run `db push`.
 4. Configure external provider credentials (Arkesel and Paystack) and Supabase Storage. AI/Gmail/ONLYOFFICE features also need their providers configured where used.
 
+For services created manually in Render, use the matching `buildCommand` and `startCommand` from `render.yaml` and set `NODE_VERSION=22`. These are pnpm workspaces; a build log that still says `npm install` means the service is not using those settings and will not install workspace dependencies such as `@types/node`.
+
 The production environment examples under `apps/api`, `apps/web`, and `services/core` contain placeholders only. Do not copy real secrets into them or commit populated `.env` files. Render environment values are separate from local `.env` files.
 
 ## Production readiness status

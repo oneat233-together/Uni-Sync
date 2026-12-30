@@ -9,10 +9,11 @@
     "typecheck": "pnpm --filter @unisync/core typecheck && pnpm --filter @unisync/api typecheck && pnpm --filter @unisync/web typecheck",
     "core": "pnpm --filter @unisync/core"
   },
+  "packageManager": "pnpm@12.31.0",
   "devDependencies": {
     "concurrently": "^9.2.1"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22.0.0 <23.0.0"
   }
 }
