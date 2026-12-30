@@ -14,8 +14,7 @@
 # 1. Clone and install API dependencies
 git clone <repo-url>
 Set-Location Uni-Sync\apps\api
-Copy-Item .env.example .env
-# Fill in DATABASE_URL and DIRECT_URL in apps\api\.env before installing.
+# Create an ignored local .env only if needed; enter DATABASE_URL and DIRECT_URL locally.
 npm install
 
 # 2. Push the Prisma schema to Supabase and seed registry/demo data

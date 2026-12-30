@@ -1,7 +1,7 @@
 /**
  * db.ts — PostgreSQL connection pool.
  * Falls back to null (in-memory mode) when DATABASE_URL is absent OR is still
- * the placeholder value from .env.example.
+ * a known placeholder value.
  */
 
 import { Pool, type QueryResult } from "pg";

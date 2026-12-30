@@ -76,7 +76,7 @@ For services created manually in Render, use the matching `buildCommand` and `st
 
 Keep each service's build and start commands paired: API build with `corepack pnpm --filter @unisync/api start`, and Web build with `corepack pnpm --filter @unisync/web start`. An API build followed by the Web start command causes Next.js to fail because no `.next` build was created. Set `NODE_ENV` to exactly `production`.
 
-The production environment examples under `apps/api`, `apps/web`, and `services/core` contain placeholders only. Do not copy real secrets into them or commit populated `.env` files. Render environment values are separate from local `.env` files.
+No `.env` files or templates are tracked. `.gitignore` excludes `.env` and `.env.*`; configure local values only in ignored files and production values only in Render's secret environment settings.
 
 ## Production readiness status
 
