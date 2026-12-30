@@ -3,7 +3,14 @@
  * All server interaction in the web app goes through this module.
  */
 
-const BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
+function getApiBaseUrl(): string {
+  const configured = process.env.NEXT_PUBLIC_API_URL?.trim();
+  if (configured) return configured.replace(/\/+$/, "");
+  if (process.env.NODE_ENV !== "production") return "http://localhost:4000";
+  throw new Error(
+    "UniSync API URL is not configured. Set NEXT_PUBLIC_API_URL on the Web service and redeploy.",
+  );
+}
 
 type RequestOptions = {
   method?: string;
@@ -29,11 +36,19 @@ export async function apiRequest<T = unknown>(
   const token = opts.token ?? sessionToken();
   if (token) headers["Authorization"] = `Bearer ${token}`;
 
-  const res = await fetch(`${BASE}${path}`, {
-    method: opts.method ?? "GET",
-    headers,
-    body: opts.body != null ? JSON.stringify(opts.body) : undefined,
-  });
+  const base = getApiBaseUrl();
+  let res: Response;
+  try {
+    res = await fetch(`${base}${path}`, {
+      method: opts.method ?? "GET",
+      headers,
+      body: opts.body != null ? JSON.stringify(opts.body) : undefined,
+    });
+  } catch {
+    throw new Error(
+      `Could not reach UniSync API at ${base}. Confirm the API service is running and its CORS settings allow this Web origin.`,
+    );
+  }
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }));
