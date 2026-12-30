@@ -40,8 +40,13 @@ export function missingApiProductionConfig(env: Environment = process.env): stri
   if (!env.GOOGLE_CLIENT_SECRET?.trim()) missing.push("GOOGLE_CLIENT_SECRET");
   if (!env.GOOGLE_REFRESH_TOKEN?.trim()) missing.push("GOOGLE_REFRESH_TOKEN");
   if (!env.GMAIL_FROM?.trim()) missing.push("GMAIL_FROM");
-  if (!env.PAYSTACK_SECRET_KEY?.trim()) missing.push("PAYSTACK_SECRET_KEY");
-  if (!env.PAYSTACK_WEBHOOK_SECRET?.trim()) missing.push("PAYSTACK_WEBHOOK_SECRET");
+  const provider = (env.PAYMENT_PROVIDER ?? "paystack").toLowerCase();
+  if (provider === "paystack") {
+    if (!env.PAYSTACK_SECRET_KEY?.trim()) missing.push("PAYSTACK_SECRET_KEY");
+    if (!env.PAYSTACK_WEBHOOK_SECRET?.trim()) missing.push("PAYSTACK_WEBHOOK_SECRET");
+  } else if (!["hubtel", "mtn"].includes(provider)) {
+    missing.push("PAYMENT_PROVIDER (paystack, hubtel, or mtn)");
+  }
   if ((env.AI_CONFIG_ENCRYPTION_KEY?.trim().length ?? 0) < 32) {
     missing.push("AI_CONFIG_ENCRYPTION_KEY (at least 32 characters)");
   }

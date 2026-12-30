@@ -40,6 +40,27 @@ describe("API production configuration", () => {
     expect(missing).toEqual([]);
   });
 
+  it("allows MTN payments without requiring unused Paystack secrets", () => {
+    const missing = missingApiProductionConfig({
+      NODE_ENV: "production",
+      PAYMENT_PROVIDER: "mtn",
+      DATABASE_URL: "postgresql://postgres:secret@db.example.test:5432/unisync",
+      WEB_ORIGIN: "https://web.example.test",
+      CORE_PAYMENTS_URL: "https://core.example.test",
+      API_BASE_URL: "https://api.example.test",
+      SUPABASE_URL: "https://project.supabase.co",
+      SUPABASE_SERVICE_ROLE_KEY: "test-service-role-key",
+      ARKESEL_API_KEY: "test-sms-key",
+      GOOGLE_CLIENT_ID: "test-google-client-id",
+      GOOGLE_CLIENT_SECRET: "test-google-client-secret",
+      GOOGLE_REFRESH_TOKEN: "test-google-refresh-token",
+      GMAIL_FROM: "notifications@example.test",
+      AI_CONFIG_ENCRYPTION_KEY: "0123456789abcdef0123456789abcdef",
+    });
+
+    expect(missing).toEqual([]);
+  });
+
   it("leaves local development configuration unconstrained", () => {
     expect(missingApiProductionConfig({ NODE_ENV: "development" })).toEqual([]);
   });

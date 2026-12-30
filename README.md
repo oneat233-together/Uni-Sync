@@ -28,7 +28,7 @@ apps/
             prisma/seed.ts — real software registry + demo rows
 services/
   core/     Stage-1 shared core: auth (HS256 JWT + bcrypt), typed event bus,
-            Paystack/Hubtel wrapper, mime guard — 33 unit tests
+            Paystack/Hubtel/MTN MoMo wrapper, mime guard
 modules/    Per-system extraction done-gates
 apps/host-agent/  Windows tray agent: scanner, chunked SHA-256 delta sync,
             WebRTC streamer; transfer/RDP bridge remains incomplete
@@ -58,7 +58,8 @@ Demo login: +233240000001 (student) or +233240000002 (course rep), OTP 123456.
    corepack pnpm --filter @unisync/api db:push
    corepack pnpm --filter @unisync/api db:seed
    ```
-4. Verify database persistence and `/health` before enabling traffic.
+4. Review the payment status enum update (`failed`) and apply the Prisma schema before enabling MTN payments.
+5. Verify database persistence and `/health` before enabling traffic.
 
 ## Render smoke-test deployment
 
@@ -67,7 +68,9 @@ The root [`render.yaml`](./render.yaml) defines the web, API, and Core services.
 1. In Render, create a Blueprint from this GitHub repository and select `render.yaml`.
 2. Enter the secret values requested by the Blueprint in Render's dashboard. Set the same Supabase pooled `DATABASE_URL` on API and Core, and set API `DIRECT_URL` from the Supabase direct connection. Keep service keys private.
 3. Complete Supabase schema review/application separately as above; the Blueprint intentionally does not run `db push`.
-4. Configure Arkesel and Paystack, Supabase Storage, and Gmail OAuth credentials plus a verified sender address. Registration sends OTP by SMS first and falls back to Gmail when SMS delivery fails.
+4. Configure Arkesel, Supabase Storage, and Gmail OAuth credentials plus a verified sender address. Registration sends OTP by SMS first and falls back to Gmail when SMS delivery fails.
+5. For MTN MoMo production Collection, enable the Collection API for Ghana in the MTN developer portal, create its production API user/key, and set `MTN_COLLECTION_SUBSCRIPTION_KEY`, `MTN_COLLECTION_API_USER`, and `MTN_COLLECTION_API_KEY` on the Core service. The Blueprint sets `MTN_TARGET_ENVIRONMENT=mtnghana`; the API credentials must be issued for that production product.
+6. Treat both keys in the screenshot as compromised and rotate/revoke them. They appear to belong to the Collection Widget; do not reuse them for server-to-server payments. Subscribe to MTN's [Collection API](https://momodeveloper.mtn.com/) and enter its newly issued production subscription key and API user/key directly in Render. Never put MoMo credentials in `.env` examples, source control, or chat. The server-to-server flow sends a prompt to the payer's phone and verifies the amount, currency, and result against MTN before updating the ledger.
 
 For services created manually in Render, use the matching `buildCommand` and `startCommand` from `render.yaml` and set `NODE_VERSION=22`. These are pnpm workspaces; a build log that still says `npm install` means the service is not using those settings and will not install workspace dependencies such as `@types/node`.
 

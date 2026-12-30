@@ -97,6 +97,42 @@ async function treasuryPlugin(fastify: FastifyInstance): Promise<void> {
           Math.abs(existing.amount - body.amount) > 0.01) {
         return reply.status(409).send({ error: "Idempotency key was already used for another payment" });
       }
+      if (pg && existing.status === "pending_gateway") {
+        const coreUrl = process.env.CORE_PAYMENTS_URL ??
+          (process.env.NODE_ENV === "production" ? "" : "http://localhost:4001");
+        if (!coreUrl) return reply.status(503).send({ error: "Core payment service is not configured" });
+        try {
+          const retryResponse = await fetch(`${coreUrl.replace(/\/+$/, "")}/payments/initiate`, {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              authorization: request.headers.authorization ?? "",
+            },
+            body: JSON.stringify({
+              userId: request.user.sub,
+              groupId: body.groupId,
+              amount: body.amount,
+              purpose: contribution.title,
+              idempotencyKey: body.idempotencyKey,
+              phone: user.phone,
+              callbackUrl: `${process.env.WEB_ORIGIN ?? ""}/treasury`,
+            }),
+            signal: AbortSignal.timeout(15_000),
+          });
+          if (!retryResponse.ok) {
+            request.log.error({ statusCode: retryResponse.status }, "Core payment retry was rejected");
+            return reply.status(503).send({ error: "Payment retry is unavailable" });
+          }
+          const retryPayment = await retryResponse.json() as { reference?: string };
+          if (retryPayment.reference !== existing.reference) {
+            request.log.error("Core payment retry returned a different reference");
+            return reply.status(502).send({ error: "Payment retry returned an invalid response" });
+          }
+        } catch (error) {
+          request.log.error({ err: error }, "Core payment retry failed");
+          return reply.status(503).send({ error: "Payment retry is unavailable" });
+        }
+      }
       return existing;
     }
 
@@ -183,6 +219,48 @@ async function treasuryPlugin(fastify: FastifyInstance): Promise<void> {
     return pg
       ? pg.getPaymentsForGroup(groupId)
       : [...memStore()!.payments.values()].filter((p) => p.groupId === groupId);
+  });
+
+  fastify.get("/treasury/payments/:reference/status", async (request, reply) => {
+    await request.jwtVerify();
+    const { reference } = z.object({ reference: z.string().min(1).max(128) }).parse(request.params);
+    const pg = pgStore();
+    const payment = pg
+      ? await pg.findPaymentByReference(reference)
+      : [...memStore()!.payments.values()].find((p) => p.reference === reference) ?? null;
+    if (!payment) return reply.status(404).send({ error: "Payment not found" });
+    if (payment.userId !== request.user.sub && !["admin", "lecturer"].includes(request.user.role)) {
+      return reply.status(403).send({ error: "Forbidden" });
+    }
+
+    if (!pg) {
+      return { reference, status: payment.status };
+    }
+
+    const coreUrl = process.env.CORE_PAYMENTS_URL ??
+      (process.env.NODE_ENV === "production" ? "" : "http://localhost:4001");
+    if (!coreUrl) return reply.status(503).send({ error: "Core payment service is not configured" });
+
+    let response: Response;
+    try {
+      response = await fetch(
+        `${coreUrl.replace(/\/+$/, "")}/payments/${encodeURIComponent(reference)}/status`,
+        {
+          headers: { authorization: request.headers.authorization ?? "" },
+          signal: AbortSignal.timeout(15_000),
+        }
+      );
+    } catch (error) {
+      request.log.error({ err: error }, "Core payment status request failed");
+      return reply.status(503).send({ error: "Payment status service is unavailable" });
+    }
+    if (!response.ok) {
+      request.log.error({ statusCode: response.status }, "Core payment status request was rejected");
+      return reply.status(response.status === 403 ? 403 : response.status === 404 ? 404 : 503)
+        .send({ error: response.status === 403 ? "Forbidden" : "Payment status is unavailable" });
+    }
+
+    return response.json();
   });
 
   // ── Signature-verified gateway webhook ─────────────────────────────────────

@@ -41,8 +41,15 @@ export function missingCoreProductionConfig(env: Environment = process.env): str
     if (!env.HUBTEL_CLIENT_ID?.trim()) missing.push("HUBTEL_CLIENT_ID");
     if (!env.HUBTEL_CLIENT_SECRET?.trim()) missing.push("HUBTEL_CLIENT_SECRET");
     if (!env.HUBTEL_ACCOUNT_NUMBER?.trim()) missing.push("HUBTEL_ACCOUNT_NUMBER");
+  } else if (provider === "mtn") {
+    if (!env.MTN_COLLECTION_SUBSCRIPTION_KEY?.trim()) missing.push("MTN_COLLECTION_SUBSCRIPTION_KEY");
+    if (!env.MTN_COLLECTION_API_USER?.trim()) missing.push("MTN_COLLECTION_API_USER");
+    if (!env.MTN_COLLECTION_API_KEY?.trim()) missing.push("MTN_COLLECTION_API_KEY");
+    if (env.MTN_TARGET_ENVIRONMENT !== "mtnghana") {
+      missing.push("MTN_TARGET_ENVIRONMENT (mtnghana)");
+    }
   } else {
-    missing.push("PAYMENT_PROVIDER (paystack or hubtel)");
+    missing.push("PAYMENT_PROVIDER (paystack, hubtel, or mtn)");
   }
   return missing;
 }

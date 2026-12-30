@@ -6,7 +6,7 @@ import {
   CheckCircle2, CreditCard, FileDown, Plus, ReceiptText,
   RefreshCw, ShieldCheck, TrendingUp, Users, X, AlertTriangle,
 } from "lucide-react";
-import { createContribution, initiatePayment, type Contribution, type Payment } from "@/lib/api-client";
+import { createContribution, getPaymentStatus, initiatePayment, type Contribution, type Payment } from "@/lib/api-client";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/components/toast-provider";
 import { downloadReceipt } from "@/lib/pdf-export";
@@ -14,7 +14,7 @@ import { downloadReceipt } from "@/lib/pdf-export";
 type LedgerRow = {
   name: string; studentId: string;
   amount: string; reference: string;
-  status: "paid" | "pending";
+  status: "paid" | "pending" | "failed";
 };
 
 function ReceiptModal({ row, onClose }: { row: LedgerRow; onClose: () => void }) {
@@ -145,6 +145,8 @@ export default function TreasuryPage() {
   const [showCoSign, setShowCoSign] = useState(false);
   const [showNewContrib, setShowNewContrib] = useState(false);
   const [payLoading, setPayLoading] = useState(false);
+  const [paymentChecking, setPaymentChecking] = useState(false);
+  const [pendingReference, setPendingReference] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
   const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
@@ -167,7 +169,9 @@ export default function TreasuryPage() {
             studentId: p.userId,
             amount: `GHS ${Number(p.amount).toFixed(2)}`,
             reference: p.reference,
-            status: (p.status === "webhook_verified" || p.status === "receipt_issued") ? "paid" : "pending",
+            status: (p.status === "webhook_verified" || p.status === "receipt_issued")
+              ? "paid"
+              : p.status === "failed" ? "failed" : "pending",
           })));
         }
       }
@@ -194,6 +198,43 @@ export default function TreasuryPage() {
 
   useEffect(() => { loadLiveData(); }, [token]); // eslint-disable-line
 
+  const checkMtnPayment = async (reference: string, authToken: string, waitForResult: boolean) => {
+    setPaymentChecking(true);
+    try {
+      const attempts = waitForResult ? 24 : 1;
+      for (let attempt = 0; attempt < attempts; attempt += 1) {
+        if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 5_000));
+        const status = await getPaymentStatus(reference, authToken);
+        if (status.status === "webhook_verified" || status.status === "receipt_issued") {
+          const metadataKey = `unisync:treasury:payment-key:${user?.id}:${reference}`;
+          const idempotencyStorageKey = sessionStorage.getItem(metadataKey);
+          if (idempotencyStorageKey) sessionStorage.removeItem(idempotencyStorageKey);
+          sessionStorage.removeItem(metadataKey);
+          setPendingReference(null);
+          toast("MTN MoMo payment confirmed", "success");
+          await loadLiveData();
+          return;
+        }
+        if (status.status === "failed" || status.providerStatus === "FAILED") {
+          const metadataKey = `unisync:treasury:payment-key:${user?.id}:${reference}`;
+          const idempotencyStorageKey = sessionStorage.getItem(metadataKey);
+          if (idempotencyStorageKey) sessionStorage.removeItem(idempotencyStorageKey);
+          sessionStorage.removeItem(metadataKey);
+          setPendingReference(null);
+          toast("MTN MoMo payment failed. No receipt was issued.", "error");
+          await loadLiveData();
+          return;
+        }
+      }
+      toast("Still awaiting MTN MoMo approval. Check status again later.", "info");
+      await loadLiveData();
+    } catch (err) {
+      toast(`Could not confirm payment status: ${(err as Error).message}`, "error");
+    } finally {
+      setPaymentChecking(false);
+    }
+  };
+
   const handlePay = async () => {
     if (!user || !token) { toast("Sign in to pay", "error"); return; }
     const groupId = sessionStorage.getItem("active_group_id");
@@ -203,21 +244,44 @@ export default function TreasuryPage() {
       return;
     }
     setPayLoading(true);
+    const idempotencyStorageKey = `unisync:treasury:idempotency:${user.id}:${groupId}:${contribution.id}`;
     try {
+      const idempotencyKey = sessionStorage.getItem(idempotencyStorageKey) ?? `pay-${user.id}-${crypto.randomUUID()}`;
+      sessionStorage.setItem(idempotencyStorageKey, idempotencyKey);
       const payment = await initiatePayment({
         groupId,
         contributionId: contribution.id,
         userId: user.id,
         amount: contribution.perMemberAmount,
-        idempotencyKey: `pay-${user.id}-${Date.now()}`,
+        idempotencyKey,
       }, token);
       if (payment.checkoutUrl) {
         window.location.assign(payment.checkoutUrl);
         return;
       }
+      if (payment.status === "pending_gateway") {
+        sessionStorage.setItem(
+          `unisync:treasury:payment-key:${user.id}:${payment.reference}`,
+          idempotencyStorageKey
+        );
+        setPendingReference(payment.reference);
+        toast("MoMo prompt sent. Approve the request on your phone.", "success");
+        void checkMtnPayment(payment.reference, token, true);
+        return;
+      }
+      if (payment.status === "failed") {
+        sessionStorage.removeItem(idempotencyStorageKey);
+        sessionStorage.removeItem(`unisync:treasury:payment-key:${user.id}:${payment.reference}`);
+        toast("MTN MoMo payment failed. No receipt was issued.", "error");
+        await loadLiveData();
+        return;
+      }
       toast(`Payment initiated — Ref: ${payment.reference}`, "success");
       setTimeout(loadLiveData, 1200);
-    } catch (err) { toast((err as Error).message, "error"); }
+    } catch (err) {
+      toast((err as Error).message, "error");
+      await loadLiveData();
+    }
     finally { setPayLoading(false); }
   };
 
@@ -233,6 +297,9 @@ export default function TreasuryPage() {
   };
 
   const paidCount  = ledger.filter((r) => r.status === "paid").length;
+  const pendingOwnPayment = ledger.find(
+    (row) => row.status === "pending" && row.reference !== "—" && row.studentId === user?.id
+  );
   const totalGHS   = ledger.reduce((s, r) => {
     const n = parseFloat(r.amount.replace(/[^0-9.]/g, ""));
     return r.status === "paid" ? s + (isNaN(n) ? 0 : n) : s;
@@ -317,12 +384,22 @@ export default function TreasuryPage() {
                       </td>
                       <td className="tabular" style={{ fontWeight: 650 }}>{row.amount}</td>
                       <td><span style={{ fontFamily: "var(--mono)", fontSize: "0.78rem", color: row.reference === "—" ? "var(--muted)" : "var(--accent)" }}>{row.reference}</span></td>
-                      <td><span className={`status ${row.status === "pending" ? "pending" : ""}`}>{row.status === "paid" ? "Paid" : "Pending"}</span></td>
-                      <td>{row.status === "paid" && (
-                        <button className="button secondary" style={{ padding: "5px 10px", fontSize: "0.75rem" }} onClick={() => setReceiptRow(row)}>
-                          <ReceiptText size={13} /> Receipt
-                        </button>
-                      )}</td>
+                      <td><span className={`status ${row.status === "pending" ? "pending" : row.status === "failed" ? "failed" : ""}`}>
+                        {row.status === "paid" ? "Paid" : row.status === "failed" ? "Failed" : "Pending"}
+                      </span></td>
+                      <td>
+                        {row.status === "paid" && (
+                          <button className="button secondary" style={{ padding: "5px 10px", fontSize: "0.75rem" }} onClick={() => setReceiptRow(row)}>
+                            <ReceiptText size={13} /> Receipt
+                          </button>
+                        )}
+                        {row.status === "pending" && row.reference !== "—" && row.studentId === user?.id && token && (
+                          <button className="button secondary" style={{ padding: "5px 10px", fontSize: "0.75rem" }}
+                            onClick={() => void checkMtnPayment(row.reference, token, false)} disabled={paymentChecking}>
+                            <RefreshCw size={13} /> Check
+                          </button>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -349,8 +426,20 @@ export default function TreasuryPage() {
               </>
             )}
             <div className="stack">
-              <button className="button" style={{ width: "100%" }} onClick={handlePay} disabled={payLoading}>
-                <CreditCard size={16} />{payLoading ? "Initiating…" : "Pay via MoMo"}
+              <button className="button" style={{ width: "100%" }}
+                onClick={() => {
+                  if (pendingReference && token) {
+                    void checkMtnPayment(pendingReference, token, false);
+                  } else if (pendingOwnPayment && token) {
+                    setPendingReference(pendingOwnPayment.reference);
+                    void checkMtnPayment(pendingOwnPayment.reference, token, true);
+                  } else {
+                    void handlePay();
+                  }
+                }}
+                disabled={payLoading || paymentChecking}>
+                <CreditCard size={16} />
+                {payLoading ? "Initiating…" : paymentChecking ? "Waiting for MoMo…" : pendingReference || pendingOwnPayment ? "Check MoMo status" : "Pay via MoMo"}
               </button>
               <button className="button secondary" style={{ width: "100%" }} onClick={() => setShowCoSign(true)}>
                 <ShieldCheck size={16} />Request disbursement

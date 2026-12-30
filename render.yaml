@@ -32,11 +32,15 @@ services:
       - key: ARKESEL_SENDER_ID
         value: UniSync
       - key: PAYMENT_PROVIDER
-        value: paystack
-      - key: PAYSTACK_SECRET_KEY
+        value: mtn
+      - key: MTN_COLLECTION_SUBSCRIPTION_KEY
         sync: false
-      - key: PAYSTACK_WEBHOOK_SECRET
+      - key: MTN_COLLECTION_API_USER
         sync: false
+      - key: MTN_COLLECTION_API_KEY
+        sync: false
+      - key: MTN_TARGET_ENVIRONMENT
+        value: mtnghana
 
   - type: web
     name: unisync-oneat233-api
@@ -62,6 +66,8 @@ services:
         value: https://unisync-oneat233-web.onrender.com
       - key: CORE_PAYMENTS_URL
         value: https://unisync-oneat233-core.onrender.com
+      - key: PAYMENT_PROVIDER
+        value: mtn
       - key: API_BASE_URL
         value: https://unisync-oneat233-api.onrender.com
       - key: SUPABASE_URL
@@ -83,10 +89,6 @@ services:
       - key: GOOGLE_REFRESH_TOKEN
         sync: false
       - key: GMAIL_FROM
-        sync: false
-      - key: PAYSTACK_SECRET_KEY
-        sync: false
-      - key: PAYSTACK_WEBHOOK_SECRET
         sync: false
       - key: AI_CONFIG_ENCRYPTION_KEY
         generateValue: true

@@ -143,6 +143,11 @@ export const initiatePayment = (
   token: string
 ) => apiRequest<Payment>("/treasury/payments", { method: "POST", body, token });
 
+export const getPaymentStatus = (reference: string, token: string) =>
+  apiRequest<{ reference: string; status: string; providerStatus?: "PENDING" | "SUCCESSFUL" | "FAILED" }>(
+    `/treasury/payments/${encodeURIComponent(reference)}/status`, { token }
+  );
+
 // ── Radar ───────────────────────────────────────────────────────────────────
 
 export const getAlerts = () => apiRequest<RadarAlert[]>("/radar/alerts");

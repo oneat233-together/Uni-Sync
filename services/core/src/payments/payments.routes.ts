@@ -11,6 +11,7 @@ import {
   verifyHubtelWebhook,
   generateReceiptSlip,
   findByReference,
+  refreshPaymentStatus,
 } from "./payments.service.js";
 import { InitiatePaymentSchema, WebhookHubtelSchema } from "./payments.schema.js";
 import { webhookRateLimit } from "../security/rate-limit.js";
@@ -147,6 +148,28 @@ async function paymentsPlugin(fastify: FastifyInstance): Promise<void> {
     }
 
     return payment;
+  });
+
+  // ── GET /payments/:reference/status ─────────────────────────────────────
+
+  fastify.get("/payments/:reference/status", async (request, reply) => {
+    const user = extractJwtPayload(request.headers.authorization, jwtSecret);
+    if (!user) return reply.status(401).send({ error: "Unauthorized" });
+
+    const { reference } = request.params as { reference: string };
+    const payment = await findByReference(reference);
+    if (!payment) return reply.status(404).send({ error: "Payment not found" });
+    if (payment.userId !== user.sub && !["admin", "lecturer"].includes(user.role)) {
+      return reply.status(403).send({ error: "Forbidden" });
+    }
+
+    const refreshed = await refreshPaymentStatus(reference);
+    if (!refreshed) return reply.status(404).send({ error: "Payment not found" });
+    return {
+      reference: refreshed.reference,
+      status: refreshed.status,
+      providerStatus: refreshed.providerStatus,
+    };
   });
 
   // ── GET /payments/receipt/:reference ────────────────────────────────────

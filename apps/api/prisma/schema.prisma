@@ -25,6 +25,7 @@ enum PaymentStatus {
   pending_gateway
   webhook_verified
   receipt_issued
+  failed
 }
 
 enum HostTransferStatus {

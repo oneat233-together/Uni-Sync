@@ -280,6 +280,11 @@ h3 { font-size: 0.98rem; }
   color: var(--warning);
 }
 
+.status.failed {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  color: var(--danger);
+}
+
 .live-dot {
   display: inline-block;
   width: 7px; height: 7px;

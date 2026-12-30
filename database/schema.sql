@@ -1,7 +1,7 @@
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
 CREATE TYPE user_role AS ENUM ('student','course_rep','lecturer','admin');
-CREATE TYPE payment_status AS ENUM ('initiated','pending_gateway','webhook_verified','receipt_issued');
+CREATE TYPE payment_status AS ENUM ('initiated','pending_gateway','webhook_verified','receipt_issued','failed');
 CREATE TYPE host_transfer_status AS ENUM ('requested','awaiting_acceptance','syncing','completed','failed');
 
 CREATE TABLE institutions (

@@ -12,7 +12,9 @@ import {
   generateReceiptSlip,
   findByIdempotencyKey,
   findByReference,
+  refreshPaymentStatus,
   _clearMemPayments,
+  _clearMtnTokenCache,
   type InitiatePaymentParams,
   type PaymentRecord,
 } from "./payments.service.js";
@@ -34,10 +36,18 @@ beforeEach(() => {
   delete process.env.DATABASE_URL;
   delete process.env.PAYSTACK_SECRET_KEY;
   delete process.env.PAYSTACK_WEBHOOK_SECRET;
+  delete process.env.PAYMENT_PROVIDER;
+  delete process.env.MTN_COLLECTION_SUBSCRIPTION_KEY;
+  delete process.env.MTN_COLLECTION_API_USER;
+  delete process.env.MTN_COLLECTION_API_KEY;
+  process.env.MTN_TARGET_ENVIRONMENT = "mtnghana";
+  _clearMtnTokenCache();
 });
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  _clearMtnTokenCache();
 });
 
 // ── 1. initiatePayment creates payment with status 'initiated' ────────────────
@@ -69,12 +79,12 @@ describe("initiatePayment", () => {
 
   // ── 2. Same idempotencyKey returns existing payment ───────────────────────
 
-  it("returns the existing payment for a duplicate idempotency key", async () => {
+  it("rejects reuse of an idempotency key with different payment details", async () => {
     const first = await initiatePayment(baseParams);
-    const second = await initiatePayment({ ...baseParams, amount: 999 }); // different amount, same key
-
-    expect(second.id).toBe(first.id);
-    expect(second.amount).toBe(50); // original amount preserved
+    await expect(
+      initiatePayment({ ...baseParams, amount: 999 })
+    ).rejects.toThrow("Idempotency key was already used for another payment");
+    expect((await findByReference(first.reference))?.amount).toBe(50);
   });
 
   it("stores the payment so it can be found by idempotencyKey", async () => {
@@ -89,6 +99,177 @@ describe("initiatePayment", () => {
     const found = await findByReference(payment.reference);
     expect(found).not.toBeNull();
     expect(found!.id).toBe(payment.id);
+  });
+
+  it("starts a Ghana MTN request-to-pay with server-side credentials", async () => {
+    process.env.PAYMENT_PROVIDER = "mtn";
+    process.env.MTN_COLLECTION_SUBSCRIPTION_KEY = "test-subscription-key";
+    process.env.MTN_COLLECTION_API_USER = "test-api-user";
+    process.env.MTN_COLLECTION_API_KEY = "test-api-key";
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(
+        JSON.stringify({ access_token: "test-access-token", expires_in: 3600 }),
+        { status: 200 }
+      ))
+      .mockResolvedValueOnce(new Response(null, { status: 202 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const payment = await initiatePayment({ ...baseParams, idempotencyKey: "mtn-start-payment" });
+    const request = fetchMock.mock.calls[1]![1] as RequestInit;
+    const requestBody = JSON.parse(String(request.body)) as {
+      amount: string; currency: string; payer: { partyId: string };
+    };
+
+    expect(payment.status).toBe("pending_gateway");
+    expect(payment.checkoutUrl).toBeUndefined();
+    expect(payment.reference).toMatch(/^MTN-[0-9a-f-]{36}$/i);
+    expect(requestBody).toMatchObject({
+      amount: "51.00",
+      currency: "GHS",
+      payer: { partyId: "233241234567" },
+    });
+    expect(new Headers(request.headers).get("X-Target-Environment")).toBe("mtnghana");
+  });
+
+  it("retries an MTN request with the same provider reference for an idempotency key", async () => {
+    process.env.PAYMENT_PROVIDER = "mtn";
+    process.env.MTN_COLLECTION_SUBSCRIPTION_KEY = "test-subscription-key";
+    process.env.MTN_COLLECTION_API_USER = "test-api-user";
+    process.env.MTN_COLLECTION_API_KEY = "test-api-key";
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(
+        JSON.stringify({ access_token: "test-access-token", expires_in: 3600 }),
+        { status: 200 }
+      ))
+      .mockResolvedValueOnce(new Response(null, { status: 202 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const first = await initiatePayment({ ...baseParams, idempotencyKey: "mtn-retry-payment" });
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 409 }));
+    fetchMock.mockResolvedValueOnce(new Response(
+      JSON.stringify({
+        status: "PENDING",
+        amount: "51.00",
+        currency: "GHS",
+        externalId: first.reference,
+      }),
+      { status: 200 }
+    ));
+    const second = await initiatePayment({ ...baseParams, idempotencyKey: "mtn-retry-payment" });
+
+    expect(second.reference).toBe(first.reference);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it("persists a pending record before an ambiguous MTN failure so retry reuses its reference", async () => {
+    process.env.PAYMENT_PROVIDER = "mtn";
+    process.env.MTN_COLLECTION_SUBSCRIPTION_KEY = "test-subscription-key";
+    process.env.MTN_COLLECTION_API_USER = "test-api-user";
+    process.env.MTN_COLLECTION_API_KEY = "test-api-key";
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(
+        JSON.stringify({ access_token: "test-access-token", expires_in: 3600 }),
+        { status: 200 }
+      ))
+      .mockRejectedValueOnce(new Error("request timed out"));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(initiatePayment({ ...baseParams, idempotencyKey: "mtn-timeout-payment" }))
+      .rejects.toThrow("request timed out");
+    const pending = await findByIdempotencyKey("mtn-timeout-payment");
+    expect(pending?.status).toBe("pending_gateway");
+
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 409 }));
+    fetchMock.mockResolvedValueOnce(new Response(
+      JSON.stringify({
+        status: "PENDING",
+        amount: "51.00",
+        currency: "GHS",
+        externalId: pending!.reference,
+      }),
+      { status: 200 }
+    ));
+    const retried = await initiatePayment({ ...baseParams, idempotencyKey: "mtn-timeout-payment" });
+    expect(retried.reference).toBe(pending!.reference);
+  });
+
+  it("marks a rejected MTN credential request as failed without reporting a payment", async () => {
+    process.env.PAYMENT_PROVIDER = "mtn";
+    process.env.MTN_COLLECTION_SUBSCRIPTION_KEY = "test-subscription-key";
+    process.env.MTN_COLLECTION_API_USER = "test-api-user";
+    process.env.MTN_COLLECTION_API_KEY = "test-api-key";
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ message: "Unauthorized" }), { status: 401 })
+    ));
+
+    await expect(
+      initiatePayment({ ...baseParams, idempotencyKey: "mtn-rejected-credentials" })
+    ).rejects.toThrow("MTN MoMo token request failed (401)");
+    expect((await findByIdempotencyKey("mtn-rejected-credentials"))?.status).toBe("failed");
+  });
+
+  it("rejects successful MTN status unless amount, currency, and external reference match", async () => {
+    process.env.PAYMENT_PROVIDER = "mtn";
+    process.env.MTN_COLLECTION_SUBSCRIPTION_KEY = "test-subscription-key";
+    process.env.MTN_COLLECTION_API_USER = "test-api-user";
+    process.env.MTN_COLLECTION_API_KEY = "test-api-key";
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(
+        JSON.stringify({ access_token: "test-access-token", expires_in: 3600 }),
+        { status: 200 }
+      ))
+      .mockResolvedValueOnce(new Response(null, { status: 202 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const payment = await initiatePayment({ ...baseParams, idempotencyKey: "mtn-mismatched-status" });
+    fetchMock.mockResolvedValueOnce(new Response(
+      JSON.stringify({
+        status: "SUCCESSFUL",
+        amount: "52.00",
+        currency: "GHS",
+        externalId: payment.reference,
+      }),
+      { status: 200 }
+    ));
+    await expect(refreshPaymentStatus(payment.reference))
+      .rejects.toThrow("MTN MoMo payment amount or currency did not match");
+    expect((await findByReference(payment.reference))?.status).toBe("pending_gateway");
+  });
+
+  it("persists provider-confirmed MTN success and failure states", async () => {
+    process.env.PAYMENT_PROVIDER = "mtn";
+    process.env.MTN_COLLECTION_SUBSCRIPTION_KEY = "test-subscription-key";
+    process.env.MTN_COLLECTION_API_USER = "test-api-user";
+    process.env.MTN_COLLECTION_API_KEY = "test-api-key";
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(
+        JSON.stringify({ access_token: "test-access-token", expires_in: 3600 }),
+        { status: 200 }
+      ))
+      .mockResolvedValueOnce(new Response(null, { status: 202 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const successful = await initiatePayment({ ...baseParams, idempotencyKey: "mtn-success-payment" });
+    fetchMock.mockResolvedValueOnce(new Response(
+      JSON.stringify({
+        status: "SUCCESSFUL",
+        amount: "51.00",
+        currency: "GHS",
+        externalId: successful.reference,
+      }),
+      { status: 200 }
+    ));
+    const verified = await refreshPaymentStatus(successful.reference);
+    expect(verified?.status).toBe("webhook_verified");
+
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 202 }));
+    const failed = await initiatePayment({ ...baseParams, idempotencyKey: "mtn-failed-payment" });
+    fetchMock.mockResolvedValueOnce(new Response(
+      JSON.stringify({ status: "FAILED", externalId: failed.reference }),
+      { status: 200 }
+    ));
+    const rejected = await refreshPaymentStatus(failed.reference);
+    expect(rejected?.status).toBe("failed");
   });
 });
 
