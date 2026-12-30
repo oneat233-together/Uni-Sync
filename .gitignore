@@ -12,8 +12,18 @@ dist/
 
 # Environment — NEVER commit secrets
 .env
+.env.*
 !.env.example
+!.env.*.example
 !apps/api/.env.example
+
+# Private credentials and signing material
+**/secrets/
+**/credentials/
+*.pem
+*.key
+*.p12
+*.pfx
 
 # OS
 .DS_Store
