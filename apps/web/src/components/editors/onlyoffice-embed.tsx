@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FileText } from "lucide-react";
 
 interface OnlyOfficeEmbedProps {
@@ -11,9 +11,6 @@ interface OnlyOfficeEmbedProps {
   onReady?: () => void;
   onError?: (err: string) => void;
 }
-
-const ONLYOFFICE_URL =
-  process.env.NEXT_PUBLIC_ONLYOFFICE_URL ?? "http://localhost:8080";
 
 function guessDocType(filename: string): "word" | "cell" | "slide" {
   const ext = filename.split(".").pop()?.toLowerCase() ?? "";
@@ -32,9 +29,19 @@ export function OnlyOfficeEmbed({
 }: OnlyOfficeEmbedProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<unknown>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!containerRef.current) return;
+    setLoadError(null);
+
+    const onlyOfficeUrl = process.env.NEXT_PUBLIC_ONLYOFFICE_URL?.trim();
+    if (!onlyOfficeUrl) {
+      const message = "ONLYOFFICE Docs is not configured for this deployment.";
+      setLoadError(message);
+      onError?.(message);
+      return;
+    }
 
     const docType = documentType ?? guessDocType(filename);
     const containerId = `onlyoffice-editor-${Date.now()}`;
@@ -42,7 +49,7 @@ export function OnlyOfficeEmbed({
 
     // Load the ONLYOFFICE API script
     const script = document.createElement("script");
-    script.src = `${ONLYOFFICE_URL}/web-apps/apps/api/documents/api.js`;
+    script.src = `${onlyOfficeUrl.replace(/\/+$/, "")}/web-apps/apps/api/documents/api.js`;
     script.async = true;
 
     script.onload = () => {
@@ -51,7 +58,9 @@ export function OnlyOfficeEmbed({
       } | undefined;
 
       if (!DocsAPI) {
-        onError?.("ONLYOFFICE API failed to load. Is the ONLYOFFICE server running?");
+        const message = "ONLYOFFICE API failed to load. Is the ONLYOFFICE server running?";
+        setLoadError(message);
+        onError?.(message);
         return;
       }
 
@@ -70,7 +79,10 @@ export function OnlyOfficeEmbed({
         },
         events: {
           onDocumentReady: onReady,
-          onError: (event: { data: string }) => onError?.(event.data),
+          onError: (event: { data: string }) => {
+            setLoadError(event.data);
+            onError?.(event.data);
+          },
         },
         height: "100%",
         width: "100%",
@@ -78,7 +90,9 @@ export function OnlyOfficeEmbed({
     };
 
     script.onerror = () => {
-      onError?.("Could not load ONLYOFFICE script. Check ONLYOFFICE server.");
+      const message = "Could not load ONLYOFFICE script. Check ONLYOFFICE server.";
+      setLoadError(message);
+      onError?.(message);
     };
 
     document.head.appendChild(script);
@@ -120,10 +134,12 @@ export function OnlyOfficeEmbed({
         }}
       >
         <FileText size={32} style={{ opacity: 0.3 }} />
-        <span>Loading {filename}…</span>
-        <span style={{ fontSize: ".75rem", opacity: 0.6 }}>
-          ONLYOFFICE Docs — {editorMode === "edit" ? "Co-edit mode" : "View only"}
-        </span>
+        <span>{loadError ?? `Loading ${filename}…`}</span>
+        {!loadError && (
+          <span style={{ fontSize: ".75rem", opacity: 0.6 }}>
+            ONLYOFFICE Docs — {editorMode === "edit" ? "Co-edit mode" : "View only"}
+          </span>
+        )}
       </div>
       {/* ONLYOFFICE mounts here */}
       <div ref={containerRef} style={{ width: "100%", height: "100%" }} />

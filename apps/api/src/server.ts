@@ -20,7 +20,8 @@ import commuteRoutes from "./modules/commute/routes.js";
 import academicsRoutes from "./modules/academics/routes.js";
 import settingsRoutes, { lecturerProfiles } from "./modules/settings/routes.js";
 import { prismaReady, initPrisma } from "./prisma.js";
-import { isDbConfigured } from "./db.js";
+import { getPool, isDbConfigured } from "./db.js";
+import { assertApiProductionConfig } from "./production-config.js";
 import { memStore, pgStore } from "./shared/store.js";
 import { revokeOtp } from "./services/otp.js";
 import { sendOtpSms } from "./services/sms.js";
@@ -40,6 +41,7 @@ const jwtSecret = process.env.JWT_SECRET?.trim();
 if (process.env.NODE_ENV === "production" && (!jwtSecret || jwtSecret.length < 32)) {
   throw new Error("JWT_SECRET must be configured with at least 32 characters in production");
 }
+assertApiProductionConfig();
 
 // ── Core plugins ────────────────────────────────────────────────────────────────
 await app.register(cors, {
@@ -384,8 +386,13 @@ app.get("/ws", { websocket: true }, (socket, request) => {
 });
 
 try {
-  // Boot Prisma async so it doesn't block startup when DB is offline.
+  // Initialize Prisma, then fail readiness if production Postgres is unreachable.
   await initPrisma();
+  if (process.env.NODE_ENV === "production") {
+    const pool = getPool();
+    if (!pool) throw new Error("DATABASE_URL is required in production");
+    await pool.query("SELECT 1");
+  }
 
   await app.listen({ port, host });
   console.log(`UniSync API listening on port ${port}`);

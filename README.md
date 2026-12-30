@@ -6,10 +6,10 @@ Ghana-first, multi-institution platform for universities. One verified student i
 
 | System | What it does |
 |---|---|
-| Workspace | Group IDs, real software registry (85 entries with vendor + free browser fallback URLs), ONLYOFFICE/Monaco+Yjs co-edit, exclusive host-node write lock for CAD/binary, SHA-256 host transfer, WebRTC meetings + whiteboard, RDP/Tailscale bridge, immutable audit chain, PDF reports, AI copilot |
-| Treasury | Contribution goals + GHS 1 fee, idempotent MoMo checkout, HMAC-verified webhooks, UNI-SLIP receipt PDFs, 2-person co-signed payouts, nightly reconciliation |
-| Radar | course_rep/lecturer broadcasts, AI WhatsApp→SMS cleaner (≤306 chars), duplicate guard, Arkesel dispatch, GHS 5/semester opt-in, delivery logs |
-| Commute | Live Leaflet/OSM board, corridor ±20-min matching, per-seat fare split, identity + live-location seat-lock escrow, Bolt/Yango import & deep-links, read-only parent tracking, auto-archive |
+| Workspace | Group IDs, software registry, browser editors, private file storage, audit/PDF reports, and Host Agent inventory reporting. Durable Yjs, ONLYOFFICE save callbacks, verified transfer/RDP, and control-token handoff remain incomplete. |
+| Treasury | Contribution goals, payment initiation, receipts, co-signed payouts, and reconciliation. Live gateway and payout integration sign-off remains pending. |
+| Radar | Role-scoped alerts, SMS dispatch, duplicate guard, and semester opt-in. Live provider delivery and payment sign-off remains pending. |
+| Commute | Live ride board, corridor matching, fare split, and tracking links. Production seat-lock escrow is unavailable and fails closed. |
 | Academics | Lecturer assignments, student submissions with Gmail notifications, feedback with grades |
 | Settings | Profile (avatar upload, program/year/bio), payment methods, semester software needs, bring-your-own AI model, notification toggles |
 | Assistant | Floating agentic guide answering how-to questions across every module |
@@ -31,7 +31,7 @@ services/
             Paystack/Hubtel wrapper, mime guard — 33 unit tests
 modules/    Per-system extraction done-gates
 apps/host-agent/  Windows tray agent: scanner, chunked SHA-256 delta sync,
-            WebRTC streamer with cursor-lock, Tailscale/RDP pairing
+            WebRTC streamer; transfer/RDP bridge remains incomplete
 ```
 
 Boundary law: modules import only `shared/store`, their own services, and root-registered plugins — never each other's internals.
@@ -40,53 +40,50 @@ Boundary law: modules import only `shared/store`, their own services, and root-r
 
 ```powershell
 # API — http://localhost:4000/health
-cd apps\api ; npx tsx watch src/server.ts
+corepack pnpm --filter @unisync/api dev
 
 # Web — http://localhost:3000
-cd apps\web ; npx next dev --port 3000
+corepack pnpm --filter @unisync/web dev
 ```
 
 Dev store is in-memory with seeded demo rows (group ATU-CPS-A1B2C3, payments, alerts, rides).
 Demo login: +233240000001 (student) or +233240000002 (course rep), OTP 123456.
 
-## Connect Supabase (production data)
+## Supabase configuration
 
 1. Create a project at supabase.com.
-2. In `apps/api/.env`, set `DATABASE_URL` (pooled 6543 URI) and `DIRECT_URL` (direct 5432 URI) from Project Settings → Database.
-3. Push schema and seed real data:
+2. Configure the pooled URI as `DATABASE_URL` and the direct URI as `DIRECT_URL`. Keep both in local ignored `.env` files or Render's secret environment settings; never commit them.
+3. Review and back up the target database before applying the Prisma schema. No database migration is run automatically by the Render Blueprint. When explicitly ready to create/update tables:
    ```powershell
-   cd apps\api
-   npm install
-   npm run db:push
-   npm run db:seed
+   corepack pnpm --filter @unisync/api db:push
+   corepack pnpm --filter @unisync/api db:seed
    ```
-4. Restart the API — `/health` reports `postgres(prisma)`; list endpoints then serve database rows only (the UI renders API data exclusively — no simulated values).
+4. Verify database persistence and `/health` before enabling traffic.
 
-Optional integrations in the same `.env`: Paystack, Arkesel SMS, Google OAuth (Gmail send), ONLYOFFICE JWT, Tailscale auth key.
+## Render smoke-test deployment
 
-## Publish to GitHub (account oneat233@gmail.com)
+The root [`render.yaml`](./render.yaml) defines the web, API, and Core services. It uses Render's **free** plan as requested for a smoke test; free instances sleep when idle and are not suitable for production OTP, WebSocket, or payment traffic. Upgrade all three services before production.
 
-Repo creation must be done by the signed-in account (browser or `gh`). From the repo root:
+1. In Render, create a Blueprint from this GitHub repository and select `render.yaml`.
+2. Enter the secret values requested by the Blueprint in Render's dashboard. Set the same Supabase pooled `DATABASE_URL` on API and Core, and set API `DIRECT_URL` from the Supabase direct connection. Keep service keys private.
+3. Complete Supabase schema review/application separately as above; the Blueprint intentionally does not run `db push`.
+4. Configure external provider credentials (Arkesel and Paystack) and Supabase Storage. AI/Gmail/ONLYOFFICE features also need their providers configured where used.
 
-```powershell
-git init
-git add .
-git commit -m "UniSync platform: 4 systems + academics, settings, assistant"
-git branch -M main
-git remote add origin https://github.com/<your-username>/unisync.git
-git push -u origin main
-```
+The production environment examples under `apps/api`, `apps/web`, and `services/core` contain placeholders only. Do not copy real secrets into them or commit populated `.env` files. Render environment values are separate from local `.env` files.
 
-Or with GitHub CLI authed as that account:
-```powershell
-gh repo create unisync --private --source . --remote origin --push
-```
+## Production readiness status
 
-`.gitignore` already excludes node_modules/, .next/, dist/, .env and build artifacts — secrets stay local.
+The Render Blueprint is deployment scaffolding, not a production sign-off. Workspace is still the current extraction stage and its done-gate is incomplete; Treasury, Radar, Commute, and Core integration gates also need their documented end-to-end checks. In particular, seat-lock escrow currently returns 503, and the authenticated Host Agent transfer/RDP and ONLYOFFICE save integrations are not implemented. Do not process real payments or rely on these unfinished flows for production until those gates pass.
 
 ## Tests
 
-`services/core`: 33 unit tests — OTP/JWT/bcrypt, event bus broadcast, payment idempotency + Paystack HMAC. Run with `node node_modules/vitest/vitest.mjs run` from `services/core`.
+Run targeted or complete checks from the repository root:
+
+```powershell
+corepack pnpm --filter @unisync/api test
+corepack pnpm --filter @unisync/core test
+corepack pnpm --filter @unisync/web typecheck
+```
 
 ## Pilot
 

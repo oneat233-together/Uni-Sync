@@ -19,7 +19,7 @@ export async function getPool(): Promise<import("pg").Pool | null> {
       connectionTimeoutMillis: 5_000,
       ssl:
         process.env.NODE_ENV === "production"
-          ? { rejectUnauthorized: false }
+          ? { rejectUnauthorized: true }
           : undefined,
     });
     _pool.on("error", (err: Error) => console.error("[DB] Pool error:", err));

@@ -33,7 +33,7 @@ export function getPool(): Pool | null {
       connectionTimeoutMillis: 5_000,
       ssl:
         process.env.NODE_ENV === "production"
-          ? { rejectUnauthorized: false }
+          ? { rejectUnauthorized: true }
           : undefined,
     });
     pool.on("error", (err) => {

@@ -1,0 +1,104 @@
+# Free instances are for smoke tests only; they sleep when idle and are not
+# suitable for production traffic or uninterrupted OTP/WebSocket sessions.
+envVarGroups:
+  - name: unisync-shared-auth
+    envVars:
+      - key: JWT_SECRET
+        generateValue: true
+
+services:
+  - type: web
+    name: unisync-oneat233-core
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: corepack enable && corepack pnpm install --frozen-lockfile --prod=false && corepack pnpm --filter @unisync/core build
+    startCommand: corepack pnpm --filter @unisync/core start
+    healthCheckPath: /health
+    envVars:
+      - fromGroup: unisync-shared-auth
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: DATABASE_URL
+        sync: false
+      - key: WEB_ORIGIN
+        value: https://unisync-oneat233-web.onrender.com
+      - key: ARKESEL_API_KEY
+        sync: false
+      - key: ARKESEL_SENDER_ID
+        value: UniSync
+      - key: PAYMENT_PROVIDER
+        value: paystack
+      - key: PAYSTACK_SECRET_KEY
+        sync: false
+      - key: PAYSTACK_WEBHOOK_SECRET
+        sync: false
+
+  - type: web
+    name: unisync-oneat233-api
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: corepack enable && corepack pnpm install --frozen-lockfile --prod=false && corepack pnpm --filter @unisync/api build
+    startCommand: corepack pnpm --filter @unisync/api start
+    healthCheckPath: /health
+    envVars:
+      - fromGroup: unisync-shared-auth
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: DATABASE_URL
+        sync: false
+      - key: DIRECT_URL
+        sync: false
+      - key: WEB_ORIGIN
+        value: https://unisync-oneat233-web.onrender.com
+      - key: CORE_PAYMENTS_URL
+        value: https://unisync-oneat233-core.onrender.com
+      - key: API_BASE_URL
+        value: https://unisync-oneat233-api.onrender.com
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: SUPABASE_STORAGE_BUCKET
+        value: group-files
+      - key: ARKESEL_API_KEY
+        sync: false
+      - key: ARKESEL_SENDER_ID
+        value: UniSync
+      - key: ARKESEL_WEBHOOK_SECRET
+        sync: false
+      - key: PAYSTACK_SECRET_KEY
+        sync: false
+      - key: PAYSTACK_WEBHOOK_SECRET
+        sync: false
+      - key: AI_CONFIG_ENCRYPTION_KEY
+        generateValue: true
+      - key: OPENAI_MODEL
+        value: gpt-4o-mini
+
+  - type: web
+    name: unisync-oneat233-web
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: corepack enable && corepack pnpm install --frozen-lockfile --prod=false && corepack pnpm --filter @unisync/web build
+    startCommand: corepack pnpm --filter @unisync/web start
+    healthCheckPath: /
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: NEXT_PUBLIC_API_URL
+        value: https://unisync-oneat233-api.onrender.com
+      - key: NEXT_PUBLIC_CORE_URL
+        value: https://unisync-oneat233-core.onrender.com

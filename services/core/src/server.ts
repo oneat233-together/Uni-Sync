@@ -18,11 +18,13 @@ import paymentsRoutes from "./payments/payments.routes.js";
 import { apiRateLimit } from "./security/rate-limit.js";
 import { eventBus } from "./events/event-bus.js";
 import { getPool } from "./db/client.js";
+import { assertCoreProductionConfig } from "./production-config.js";
 
 const jwtSecret = process.env.JWT_SECRET?.trim();
 if (process.env.NODE_ENV === "production" && (!jwtSecret || jwtSecret.length < 32)) {
   throw new Error("JWT_SECRET must be configured with at least 32 characters in production");
 }
+assertCoreProductionConfig();
 
 // ── Fastify instance ──────────────────────────────────────────────────────────
 
@@ -161,6 +163,11 @@ const port = Number(process.env.PORT ?? 4001);
 const host = process.env.HOST ?? "0.0.0.0";
 
 try {
+  if (process.env.NODE_ENV === "production") {
+    const pool = await getPool();
+    if (!pool) throw new Error("DATABASE_URL is required in production");
+    await pool.query("SELECT 1");
+  }
   await app.listen({ port, host });
   app.log.info(`🚀 UniSync Core ready on http://${host}:${port}`);
   startReconciliationSchedule();

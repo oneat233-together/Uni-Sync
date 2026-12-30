@@ -1,0 +1,52 @@
+type Environment = Record<string, string | undefined>;
+
+function isPostgresUrl(value: string | undefined): boolean {
+  if (!value) return false;
+  try {
+    const url = new URL(value);
+    return (
+      (url.protocol === "postgres:" || url.protocol === "postgresql:") &&
+      Boolean(url.hostname) &&
+      !["localhost", "127.0.0.1", "::1"].includes(url.hostname) &&
+      !value.includes("<") &&
+      url.password !== "password"
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isHttpsUrl(value: string | undefined): boolean {
+  if (!value) return false;
+  try {
+    return new URL(value).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+export function missingApiProductionConfig(env: Environment = process.env): string[] {
+  if (env.NODE_ENV !== "production") return [];
+
+  const missing: string[] = [];
+  if (!isPostgresUrl(env.DATABASE_URL)) missing.push("DATABASE_URL");
+  if (!isHttpsUrl(env.WEB_ORIGIN)) missing.push("WEB_ORIGIN");
+  if (!isHttpsUrl(env.CORE_PAYMENTS_URL)) missing.push("CORE_PAYMENTS_URL");
+  if (!isHttpsUrl(env.API_BASE_URL)) missing.push("API_BASE_URL");
+  if (!isHttpsUrl(env.SUPABASE_URL)) missing.push("SUPABASE_URL");
+  if (!env.SUPABASE_SERVICE_ROLE_KEY?.trim()) missing.push("SUPABASE_SERVICE_ROLE_KEY");
+  if (!env.ARKESEL_API_KEY?.trim()) missing.push("ARKESEL_API_KEY");
+  if (!env.PAYSTACK_SECRET_KEY?.trim()) missing.push("PAYSTACK_SECRET_KEY");
+  if (!env.PAYSTACK_WEBHOOK_SECRET?.trim()) missing.push("PAYSTACK_WEBHOOK_SECRET");
+  if ((env.AI_CONFIG_ENCRYPTION_KEY?.trim().length ?? 0) < 32) {
+    missing.push("AI_CONFIG_ENCRYPTION_KEY (at least 32 characters)");
+  }
+  return missing;
+}
+
+export function assertApiProductionConfig(env: Environment = process.env): void {
+  const missing = missingApiProductionConfig(env);
+  if (missing.length > 0) {
+    throw new Error(`Production configuration missing or invalid: ${missing.join(", ")}`);
+  }
+}
