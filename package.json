@@ -1,0 +1,18 @@
+{
+  "name": "unisync",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "concurrently -n web,api,core -c cyan,violet,green \"pnpm --filter @unisync/web dev\" \"pnpm --filter @unisync/api dev\" \"pnpm --filter @unisync/core dev\"",
+    "build": "pnpm --filter @unisync/core build && pnpm --filter @unisync/api build && pnpm --filter @unisync/web build",
+    "test": "pnpm --filter @unisync/core test && pnpm --filter @unisync/api test && pnpm --filter @unisync/web test",
+    "typecheck": "pnpm --filter @unisync/core typecheck && pnpm --filter @unisync/api typecheck && pnpm --filter @unisync/web typecheck",
+    "core": "pnpm --filter @unisync/core"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

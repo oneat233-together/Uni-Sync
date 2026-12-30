@@ -1,0 +1,148 @@
+version: "3.9"
+
+# ── UniSync Local Development Stack ──────────────────────────────────────────
+# Start everything:  docker compose up
+# Start DB only:     docker compose up postgres redis
+# Reset data:        docker compose down -v
+
+services:
+
+  # ── PostgreSQL ─────────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: unisync_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: unisync
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: password
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql
+      - ./database/seed_registry.sql:/docker-entrypoint-initdb.d/02_seed.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── Redis (WebSocket pub/sub for multi-instance deployments) ───────────────
+  redis:
+    image: redis:7-alpine
+    container_name: unisync_redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # ── ONLYOFFICE Docs (Office co-editing) ────────────────────────────────────
+  onlyoffice:
+    image: onlyoffice/documentserver:latest
+    container_name: unisync_onlyoffice
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    environment:
+      JWT_ENABLED: "true"
+      JWT_SECRET: "onlyoffice-jwt-secret-change-me"
+    volumes:
+      - onlyoffice_data:/var/www/onlyoffice/Data
+      - onlyoffice_logs:/var/log/onlyoffice
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost/healthcheck"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  # ── UniSync API (dev mode — hot reload) ────────────────────────────────────
+  api:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile.dev
+    container_name: unisync_api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "4000:4000"
+    environment:
+      NODE_ENV: development
+      PORT: 4000
+      DATABASE_URL: postgresql://postgres:password@postgres:5432/unisync
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: development-only-secret-change-me
+      WEB_ORIGIN: http://localhost:3000
+    volumes:
+      - ./apps/api/src:/app/src
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:4000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  # ── UniSync Web (dev mode — Next.js hot reload) ────────────────────────────
+  web:
+    build:
+      context: ./apps/web
+      dockerfile: Dockerfile.dev
+    container_name: unisync_web
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "3000:3000"
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:4000
+    volumes:
+      - ./apps/web/src:/app/src
+
+  # ── UniSync Core (Stage 1 — shared foundation service) ─────────────────────
+  core:
+    image: node:20-alpine
+    container_name: unisync_core
+    working_dir: /app
+    restart: unless-stopped
+    command: sh -c "npm install -g pnpm && pnpm install && pnpm dev"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "4001:4000"
+    environment:
+      NODE_ENV: development
+      PORT: 4000
+      HOST: 0.0.0.0
+      DATABASE_URL: postgresql://postgres:password@postgres:5432/unisync
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: development-only-secret-change-me
+      WEB_ORIGIN: http://localhost:3000
+      PAYMENT_PROVIDER: paystack
+      PAYSTACK_SECRET_KEY: ${PAYSTACK_SECRET_KEY:-sk_test_placeholder}
+      PAYSTACK_WEBHOOK_SECRET: ${PAYSTACK_WEBHOOK_SECRET:-}
+      ARKESEL_API_KEY: ${ARKESEL_API_KEY:-}
+      ARKESEL_SENDER_ID: UniSync
+    volumes:
+      - ./services/core:/app
+      - core_node_modules:/app/node_modules
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:4000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres_data:
+  onlyoffice_data:
+  onlyoffice_logs:
+  core_node_modules:

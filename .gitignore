@@ -1,0 +1,43 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Next.js build output
+.next/
+out/
+
+# TypeScript build
+dist/
+*.tsbuildinfo
+
+# Environment — NEVER commit secrets
+.env
+!.env.example
+!apps/api/.env.example
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# Editor
+.vscode/settings.json
+.idea/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+
+# Test artifacts
+coverage/
+.nyc_output/
+
+# Prisma generated client (re-generated on install)
+apps/api/node_modules/.prisma/

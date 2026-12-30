@@ -1,0 +1,22 @@
+# UniSync Host Agent — Python dependencies
+# Install: pip install -r requirements.txt
+
+# Tray UI
+pystray>=0.19.5
+Pillow>=10.4.0
+
+# System info
+psutil>=6.1.1
+
+# API communication
+requests>=2.32.3
+
+# WebRTC streaming (heavy — only needed if streaming is enabled)
+aiortc>=1.9.0
+aiohttp>=3.11.9
+
+# Screen capture
+mss>=9.0.2
+
+# Remote input relay (cursor control)
+pyautogui>=0.9.54

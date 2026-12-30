@@ -1,0 +1,200 @@
+"""
+UniSync Host Agent — Windows System Tray Application
+Provides a tray icon that lets the user toggle ON/OFF as the Active Host,
+view free disk space, see who is connected, and respond to host-transfer
+toast prompts.
+
+Requirements: pystray, Pillow, psutil, requests
+"""
+
+import os
+import platform
+import shutil
+import threading
+import time
+from pathlib import Path
+from typing import Optional
+
+import psutil
+import requests
+
+try:
+    import pystray
+    from PIL import Image, ImageDraw, ImageFont
+    HAS_TRAY = True
+except ImportError:
+    HAS_TRAY = False
+    print("[UniSync] Tray deps missing. Run: pip install pystray Pillow psutil")
+
+
+# ── Config ────────────────────────────────────────────────────────────────────
+
+API_BASE = os.environ.get("UNISYNC_API_URL", "http://localhost:4000")
+AUTH_TOKEN = os.environ.get("UNISYNC_TOKEN", "")
+PROJECT_ROOT = Path(os.environ.get("UNISYNC_PROJECT_ROOT", Path.home() / "UniSync_Projects"))
+
+
+# ── Tray icon drawing ─────────────────────────────────────────────────────────
+
+def _make_icon(active: bool) -> "Image.Image":
+    """Draw a 64×64 tray icon. Green = reporting; grey = idle."""
+    img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    color = "#00f2fe" if active else "#7a7a9a"
+    draw.ellipse([8, 8, 56, 56], fill=color)
+    draw.text((22, 20), "U", fill="#090617")
+    return img
+
+
+# ── API helpers ───────────────────────────────────────────────────────────────
+
+def _headers() -> dict[str, str]:
+    return {"Authorization": f"Bearer {AUTH_TOKEN}", "Content-Type": "application/json"}
+
+
+def _report_host_software(group_id: str) -> None:
+    """Report this assigned host's installed software to the API."""
+    from app_scanner import scan_installed_software
+
+    software = [
+        {
+            "name": app.canonical_name,
+            **({"version": app.version} if app.version else {}),
+        }
+        for app in scan_installed_software()
+    ]
+    response = requests.post(
+        f"{API_BASE}/groups/{group_id}/host-report",
+        json={"installedSoftware": software},
+        headers=_headers(),
+        timeout=30,
+    )
+    response.raise_for_status()
+
+
+# ── Disk space ────────────────────────────────────────────────────────────────
+
+def _free_gb(path: Path = PROJECT_ROOT) -> float:
+    path.mkdir(parents=True, exist_ok=True)
+    usage = shutil.disk_usage(path)
+    return round(usage.free / (1024 ** 3), 1)
+
+
+def _total_project_gb(path: Path = PROJECT_ROOT) -> float:
+    if not path.exists():
+        return 0.0
+    total = sum(f.stat().st_size for f in path.rglob("*") if f.is_file())
+    return round(total / (1024 ** 3), 2)
+
+
+# ── Tray application ──────────────────────────────────────────────────────────
+
+class UniSyncTray:
+    def __init__(self):
+        self.is_hosting = False
+        self.group_id: Optional[str] = None
+        self._icon: Optional["pystray.Icon"] = None
+        self._poll_thread: Optional[threading.Thread] = None
+
+    def _build_menu(self) -> "pystray.Menu":
+        status = "Inventory reporting" if self.is_hosting else "Idle"
+        free = _free_gb()
+        project_size = _total_project_gb()
+
+        items = [
+            pystray.MenuItem(f"UniSync — {status}", None, enabled=False),
+            pystray.MenuItem(f"Free: {free} GB  |  Project: {project_size} GB", None, enabled=False),
+            pystray.Menu.SEPARATOR,
+        ]
+
+        if self.is_hosting:
+            items.append(pystray.MenuItem("Stop inventory reporting", self._stop_hosting))
+        else:
+            items.append(pystray.MenuItem("Start inventory reporting", self._start_hosting))
+
+        items += [
+            pystray.Menu.SEPARATOR,
+            pystray.MenuItem("Open project folder", self._open_project_folder),
+            pystray.MenuItem("Quit", self._quit),
+        ]
+        return pystray.Menu(*items)
+
+    def _start_hosting(self):
+        if not AUTH_TOKEN or not self.group_id:
+            print("[UniSync] Set UNISYNC_TOKEN and provide a group ID before starting the host agent.")
+            return
+        try:
+            _report_host_software(self.group_id)
+        except (ImportError, OSError, requests.RequestException) as exc:
+            print(f"[UniSync] Could not verify host registration: {exc}")
+            return
+        self.is_hosting = True
+        self._update_icon()
+        print("[UniSync] Host agent connected and software inventory reported.")
+
+    def _stop_hosting(self):
+        self.is_hosting = False
+        self._update_icon()
+        print("[UniSync] Stopped inventory reporting")
+
+    def _open_project_folder(self):
+        PROJECT_ROOT.mkdir(parents=True, exist_ok=True)
+        os.startfile(str(PROJECT_ROOT))
+
+    def _quit(self):
+        if self._icon:
+            self._icon.stop()
+
+    def _update_icon(self):
+        if self._icon:
+            self._icon.icon = _make_icon(self.is_hosting)
+            self._icon.menu = self._build_menu()
+
+    def _report_while_hosting(self):
+        """Refresh the host inventory so availability scans can expire stale agents."""
+        while True:
+            time.sleep(60)
+            if not self.is_hosting or not AUTH_TOKEN or not self.group_id:
+                continue
+            try:
+                _report_host_software(self.group_id)
+            except (ImportError, OSError, requests.RequestException) as exc:
+                self.is_hosting = False
+                self._update_icon()
+                print(f"[UniSync] Host connection lost; stopped reporting: {exc}")
+
+    def run(self):
+        if not HAS_TRAY:
+            print("[UniSync] Cannot start tray — pystray not installed.")
+            return
+
+        self._poll_thread = threading.Thread(
+            target=self._report_while_hosting,
+            daemon=True,
+        )
+        self._poll_thread.start()
+
+        self._icon = pystray.Icon(
+            name="UniSync",
+            icon=_make_icon(self.is_hosting),
+            title="UniSync Host Agent",
+            menu=self._build_menu(),
+        )
+        print(f"[UniSync] Tray agent started. Project root: {PROJECT_ROOT}")
+        print(f"[UniSync] Free disk: {_free_gb()} GB")
+        self._icon.run()
+
+
+# ── Entry point ───────────────────────────────────────────────────────────────
+
+if __name__ == "__main__":
+    if platform.system() != "Windows":
+        print("UniSync Host Agent is Windows-only.")
+        exit(1)
+
+    tray = UniSyncTray()
+    # Read group-id from environment or CLI arg
+    import sys
+    if len(sys.argv) > 1:
+        tray.group_id = sys.argv[1]
+    tray.run()
