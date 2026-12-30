@@ -30,6 +30,14 @@ export function missingApiProductionConfig(env: Environment = process.env): stri
 
   const missing: string[] = [];
   if (!isPostgresUrl(env.DATABASE_URL)) missing.push("DATABASE_URL");
+  if (typeof env.DIRECT_URL !== "string" || !isPostgresUrl(env.DIRECT_URL)) {
+    missing.push("DIRECT_URL");
+  } else {
+    const directUrl = new URL(env.DIRECT_URL);
+    if (directUrl.hostname.endsWith(".pooler.supabase.com") && directUrl.port === "6543") {
+      missing.push("DIRECT_URL (use direct or session pooler, not transaction pooler)");
+    }
+  }
   if (!isHttpsUrl(env.WEB_ORIGIN)) missing.push("WEB_ORIGIN");
   if (!isHttpsUrl(env.CORE_PAYMENTS_URL)) missing.push("CORE_PAYMENTS_URL");
   if (!isHttpsUrl(env.API_BASE_URL)) missing.push("API_BASE_URL");

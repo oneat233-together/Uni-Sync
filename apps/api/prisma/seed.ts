@@ -1,6 +1,6 @@
 /**
  * prisma/seed.ts — loads REAL registry + demo academics rows into Supabase.
- * Run after `npm run db:push`:
+ * Run after database migrations have been applied:
  *   npm run db:seed
  */
 
@@ -112,6 +112,10 @@ const REGISTRY: SeedSoftware[] = [
 ];
 
 async function main() {
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("The demo seed is disabled in production");
+  }
+
   // Institution → faculty → department → program chain
   const atu = await db.institution.upsert({
     where: { code: "ATU" },
@@ -157,7 +161,7 @@ async function main() {
       studentId: "ATU/STAFF/001",
       phone: "+233240000010",
       name: "Dr. Adjoa Mensah",
-      role: "LECTURER",
+      role: "lecturer",
       verified: true,
       institutionId: atu.id,
     },
@@ -169,7 +173,7 @@ async function main() {
       studentId: "ATU/CS/2024/001",
       phone: "+233240000001",
       name: "Ama Kyei",
-      role: "STUDENT",
+      role: "student",
       verified: true,
       institutionId: atu.id,
     },

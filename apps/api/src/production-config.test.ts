@@ -9,6 +9,7 @@ describe("API production configuration", () => {
     });
 
     expect(missing).toContain("DATABASE_URL");
+    expect(missing).toContain("DIRECT_URL");
     expect(missing).toContain("ARKESEL_API_KEY");
     expect(missing).toContain("GOOGLE_CLIENT_ID");
     expect(missing).toContain("GOOGLE_CLIENT_SECRET");
@@ -22,6 +23,7 @@ describe("API production configuration", () => {
     const missing = missingApiProductionConfig({
       NODE_ENV: "production",
       DATABASE_URL: "postgresql://postgres:secret@db.example.test:5432/unisync",
+      DIRECT_URL: "postgresql://postgres:secret@db.example.test:5432/unisync",
       WEB_ORIGIN: "https://web.example.test",
       CORE_PAYMENTS_URL: "https://core.example.test",
       API_BASE_URL: "https://api.example.test",
@@ -45,6 +47,7 @@ describe("API production configuration", () => {
       NODE_ENV: "production",
       PAYMENT_PROVIDER: "mtn",
       DATABASE_URL: "postgresql://postgres:secret@db.example.test:5432/unisync",
+      DIRECT_URL: "postgresql://postgres:secret@db.example.test:5432/unisync",
       WEB_ORIGIN: "https://web.example.test",
       CORE_PAYMENTS_URL: "https://core.example.test",
       API_BASE_URL: "https://api.example.test",
@@ -63,5 +66,15 @@ describe("API production configuration", () => {
 
   it("leaves local development configuration unconstrained", () => {
     expect(missingApiProductionConfig({ NODE_ENV: "development" })).toEqual([]);
+  });
+
+  it("rejects the Supabase transaction pooler for schema migrations", () => {
+    const missing = missingApiProductionConfig({
+      NODE_ENV: "production",
+      DATABASE_URL: "postgresql://postgres:secret@db.example.test:6543/unisync",
+      DIRECT_URL: "postgresql://postgres.project:secret@aws-0-eu-west-1.pooler.supabase.com:6543/postgres",
+    });
+
+    expect(missing).toContain("DIRECT_URL (use direct or session pooler, not transaction pooler)");
   });
 });

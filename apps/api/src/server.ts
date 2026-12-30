@@ -44,8 +44,14 @@ if (process.env.NODE_ENV === "production" && (!jwtSecret || jwtSecret.length < 3
 assertApiProductionConfig();
 
 // ── Core plugins ────────────────────────────────────────────────────────────────
+const webOrigins = [
+  process.env.WEB_ORIGIN ?? "http://localhost:3000",
+  ...(process.env.WEB_CORS_ORIGINS ?? "").split(","),
+]
+  .map((origin) => origin.trim().replace(/\/+$/, ""))
+  .filter(Boolean);
 await app.register(cors, {
-  origin: process.env.WEB_ORIGIN ?? "http://localhost:3000",
+  origin: [...new Set(webOrigins)],
   credentials: true,
 });
 await app.register(rateLimit, { max: 120, timeWindow: "1 minute" });

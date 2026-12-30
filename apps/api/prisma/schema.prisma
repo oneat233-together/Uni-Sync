@@ -18,6 +18,8 @@ enum UserRole {
   course_rep
   lecturer
   admin
+
+  @@map("user_role")
 }
 
 enum PaymentStatus {
