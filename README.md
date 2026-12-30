@@ -74,7 +74,7 @@ The root [`render.yaml`](./render.yaml) defines the web, API, and Core services.
 
 For services created manually in Render, use the matching `buildCommand` and `startCommand` from `render.yaml` and set `NODE_VERSION=22`. These are pnpm workspaces; a build log that still says `npm install` means the service is not using those settings and will not install workspace dependencies such as `@types/node`.
 
-Keep each service's build and start commands paired: API build with `corepack pnpm --filter @unisync/api start`, and Web build with `corepack pnpm --filter @unisync/web start`. An API build followed by the Web start command causes Next.js to fail because no `.next` build was created. Set `NODE_ENV` to exactly `production`; the Web commands in `render.yaml` enforce this even if the service dashboard has a nonstandard override.
+Keep each service's build and start commands paired: API build with `corepack pnpm --filter @unisync/api start`, and Web build with `corepack pnpm --filter @unisync/web start`. An API build followed by the Web start command causes Next.js to fail because no `.next` build was created. The Web package scripts force `NODE_ENV=production` before invoking Next, so manual Render service commands that call those scripts are protected from a nonstandard dashboard override.
 
 No `.env` files or templates are tracked. `.gitignore` excludes `.env` and `.env.*`; configure local values only in ignored files and production values only in Render's secret environment settings.
 
