@@ -159,6 +159,7 @@ model User {
   name          String
   role          UserRole  @default(student)
   verified      Boolean   @default(false)
+  passwordHash  String?   @map("password_hash")
   institutionId String?   @map("institution_id") @db.Uuid
   createdAt     DateTime  @default(now()) @map("created_at")
 

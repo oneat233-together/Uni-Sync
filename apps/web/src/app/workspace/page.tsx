@@ -174,7 +174,7 @@ export default function WorkspaceHubPage() {
 
       {!token && (
         <p className="muted" style={{ textAlign: "center", marginTop: 16, fontSize: "0.84rem" }}>
-          Demo login: phone <strong style={{ color: "var(--text)" }}>+233240000001</strong>, OTP <strong style={{ color: "var(--text)" }}>123456</strong>
+          Sign in to load your groups, or create an account to get started.
         </p>
       )}
     </AppShell>

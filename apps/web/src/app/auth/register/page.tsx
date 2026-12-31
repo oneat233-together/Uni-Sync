@@ -2,20 +2,20 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Sparkles, User, Phone, Mail, IdCard, ChevronRight, Eye } from "lucide-react";
+import { Sparkles, User, Phone, IdCard, ChevronRight, LockKeyhole } from "lucide-react";
 import { register } from "@/lib/api-client";
 import { useToast } from "@/components/toast-provider";
 
 export default function RegisterPage() {
   const router = useRouter();
   const { toast } = useToast();
-  const [loading, setLoading]     = useState(false);
-  const [showDevOtp, setShowDevOtp] = useState(false);
+  const [loading, setLoading] = useState(false);
   const [form, setForm] = useState({
     name:       "",
     studentId:  "",
     phone:      "+233",
-    email:      "",
+    password:   "",
+    confirmPassword: "",
   });
 
   const set = (k: string) => (
@@ -25,24 +25,21 @@ export default function RegisterPage() {
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.name.trim()) { toast("Full name is required", "error"); return; }
+    if (form.password !== form.confirmPassword) {
+      toast("Passwords do not match", "error");
+      return;
+    }
     setLoading(true);
     try {
       const payload = {
         name:      form.name.trim(),
         studentId: form.studentId.trim(),
         phone:     form.phone.trim(),
-        email:     form.email.trim(),
+        password:  form.password,
       };
-      const res = await register(payload);
-      sessionStorage.setItem("otp_phone",  form.phone.trim());
-      sessionStorage.setItem("otp_userId", res.userId);
-      sessionStorage.setItem("otp_delivery", res.deliveryChannel);
-      sessionStorage.setItem("otp_email", res.deliveryChannel === "email" ? form.email.trim() : "");
-      if (res.developmentOtp) {
-        setShowDevOtp(true);
-        toast(`Dev OTP: ${res.developmentOtp}`, "info");
-      }
-      router.push("/auth/verify");
+      await register(payload);
+      toast("Account created. Sign in with your student ID or phone.", "success");
+      router.push("/auth/login");
     } catch (err) {
       toast((err as Error).message, "error");
     } finally {
@@ -98,19 +95,35 @@ export default function RegisterPage() {
           </div>
 
           <div className="field">
-            <label><Mail size={13} style={{ verticalAlign: "-2px", marginRight: 5 }} />Email for OTP fallback</label>
+            <label><LockKeyhole size={13} style={{ verticalAlign: "-2px", marginRight: 5 }} />Password</label>
             <input
               required
-              type="email"
-              autoComplete="email"
-              placeholder="you@example.com"
-              value={form.email}
-              onChange={set("email")}
+              type="password"
+              minLength={8}
+              maxLength={128}
+              autoComplete="new-password"
+              placeholder="At least 8 characters"
+              value={form.password}
+              onChange={set("password")}
+            />
+          </div>
+
+          <div className="field">
+            <label><LockKeyhole size={13} style={{ verticalAlign: "-2px", marginRight: 5 }} />Confirm password</label>
+            <input
+              required
+              type="password"
+              minLength={8}
+              maxLength={128}
+              autoComplete="new-password"
+              placeholder="Enter your password again"
+              value={form.confirmPassword}
+              onChange={set("confirmPassword")}
             />
           </div>
 
           <p className="muted" style={{ margin: 0, fontSize: "0.8rem" }}>
-            We send your verification code by SMS first and use email if SMS delivery fails.
+            Phone verification is temporarily disabled. Keep your password private.
           </p>
 
           <p className="muted" style={{ margin: 0, fontSize: "0.8rem" }}>
@@ -123,24 +136,13 @@ export default function RegisterPage() {
             disabled={loading}
             style={{ width: "100%", marginTop: 4 }}
           >
-            {loading ? "Sending OTP…" : "Create account"}
+            {loading ? "Creating account…" : "Create account"}
             <ChevronRight size={16} />
           </button>
 
-          {showDevOtp && (
-            <div style={{
-              padding: "10px 14px", borderRadius: 11,
-              background: "color-mix(in srgb, var(--success) 10%, transparent)",
-              fontSize: "0.82rem", color: "var(--success)",
-              display: "flex", gap: 8, alignItems: "center",
-            }}>
-              <Eye size={14} /> Dev OTP is <strong>123456</strong> — taking you to verify…
-            </div>
-          )}
-
           <p className="muted" style={{ textAlign: "center", fontSize: "0.8rem", margin: 0 }}>
             Already registered?{" "}
-            <a href="/auth/verify" style={{ color: "var(--accent)" }}>Verify OTP</a>
+            <a href="/auth/login" style={{ color: "var(--accent)" }}>Sign in</a>
           </p>
         </form>
       </div>

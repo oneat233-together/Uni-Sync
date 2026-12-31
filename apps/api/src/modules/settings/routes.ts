@@ -76,7 +76,7 @@ const GUIDE: Array<{ match: RegExp; answer: string }> = [
   {
     match: /profile|avatar|settings|payment method|software need|ai model|password|account/i,
     answer:
-      "Profile & settings: Profile lets you edit name, phone, program, year, bio and upload an avatar image. Settings manages payment methods (MoMo/card), the software you need this semester (feeds your workspace defaults), your own AI model endpoint+key for the copilot, and notification toggles. Authentication is phone-OTP based — there is no password to reset.",
+      "Profile & settings: Profile lets you edit name, phone, program, year, bio and upload an avatar image. Settings manages payment methods (MoMo/card), the software you need this semester (feeds your workspace defaults), your own AI model endpoint+key for the copilot, and notification toggles. Sign in with your student ID or phone and password. Phone verification is temporarily disabled, so phone-dependent features may remain unavailable.",
   },
   {
     match: /host|agent|rdp|tailscale|remote|autocad|matlab|solidworks|stream/i,

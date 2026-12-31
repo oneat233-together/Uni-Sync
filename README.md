@@ -47,28 +47,28 @@ corepack pnpm --filter @unisync/web dev
 ```
 
 Dev store is in-memory with seeded demo rows (group ATU-CPS-A1B2C3, payments, alerts, rides).
-Demo login: +233240000001 (student) or +233240000002 (course rep), OTP 123456.
+For local authentication testing, register a fresh student ID and phone, then sign in with that identifier and password. Seeded demo users do not have password credentials.
 
 ## Supabase configuration
 
 1. Create a project at supabase.com.
 2. Configure `DATABASE_URL` with the Supabase **transaction pooler** URI (port `6543`) for application traffic. Configure `DIRECT_URL` with the direct connection or **session pooler** URI (port `5432`) for migrations; do not use transaction mode for `DIRECT_URL`. Require TLS (`sslmode=require`) and URL-encode special characters in the password. Keep both values only in ignored local `.env` files or Render secret settings; never commit or paste them.
-3. The API start command runs `prisma migrate deploy` before listening. The checked-in initial migration creates the Prisma tables, enum types, indexes, and foreign-key relationships. No custom database triggers are required by the current application. To apply/inspect migrations manually:
+3. The API start command runs `prisma migrate deploy` before listening. The checked-in migrations create the Prisma tables, enum types, indexes, and foreign-key relationships, and add password-hash storage. No custom database triggers are required by the current application. To apply/inspect migrations manually:
    ```powershell
    corepack pnpm --filter @unisync/api db:migrate:deploy
    ```
-   `db:seed` is for local/demo environments only; it creates verified demo accounts and must not be run in production.
+   `db:seed` is for local/demo environments only; seeded accounts have no password credentials and it must not be run in production.
 4. Use the API's `/health` endpoint to confirm the API is live; its `store` value should be `postgres(pg)` or `postgres(prisma)`, never `memory`.
 
 ## Render smoke-test deployment
 
-The root [`render.yaml`](./render.yaml) defines the web, API, and Core services. It uses Render's **free** plan as requested for a smoke test; free instances sleep when idle and are not suitable for production OTP, WebSocket, or payment traffic. Upgrade all three services before production.
+The root [`render.yaml`](./render.yaml) defines the web, API, and Core services. It uses Render's **free** plan as requested for a smoke test; free instances sleep when idle and are not suitable for production WebSocket or payment traffic. Upgrade all three services before production.
 
 1. In Render, create a Blueprint from this GitHub repository and select `render.yaml`.
 2. Enter the secret values requested by the Blueprint in Render's dashboard. Set the same pooled `DATABASE_URL` on API and Core, and set API `DIRECT_URL` to a direct or session-mode URI. Keep service keys private.
 3. Ensure the API service exists and is running. The browser API URL must be the API service's actual public URL, and API `WEB_ORIGIN` must exactly match the deployed web origin. Render's `404` response with `x-render-routing: no-server` means no service is deployed at that hostname.
 4. API startup applies pending migrations before listening. Check `https://<api-host>/health` and verify that it returns JSON with a PostgreSQL store before trying signup.
-5. Configure Arkesel, Supabase Storage, and Gmail OAuth credentials plus a verified sender address. Registration sends OTP by SMS first and falls back to Gmail when SMS delivery fails.
+5. Password signup does not send OTP while phone verification is temporarily disabled. New accounts remain unverified, so features that require a verified account stay restricted. Configure Arkesel and Gmail OAuth credentials if you use the platform's SMS/email notifications.
 6. For MTN MoMo production Collection, enable the Collection API for Ghana in the MTN developer portal, create its production API user/key, and set `MTN_COLLECTION_SUBSCRIPTION_KEY`, `MTN_COLLECTION_API_USER`, and `MTN_COLLECTION_API_KEY` on the Core service. The Blueprint sets `MTN_TARGET_ENVIRONMENT=mtnghana`; the API credentials must be issued for that production product.
 7. Treat both keys in the screenshot as compromised and rotate/revoke them. They appear to belong to the Collection Widget; do not reuse them for server-to-server payments. Subscribe to MTN's [Collection API](https://momodeveloper.mtn.com/) and enter its newly issued production subscription key and API user/key directly in Render. Never put MoMo credentials in `.env` examples, source control, or chat. The server-to-server flow sends a prompt to the payer's phone and verifies the amount, currency, and result against MTN before updating the ledger.
 

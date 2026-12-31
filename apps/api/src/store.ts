@@ -9,6 +9,7 @@ import type {
   PayoutRequest,
   Ride,
   User,
+  UserCredentials,
   WorkspaceFile,
 } from "./types.js";
 
@@ -26,6 +27,7 @@ export class UniSyncStore {
   rideParticipants = new Map<string, Set<string>>();
   rideLocations = new Map<string, { lat: number; lng: number; actorId: string; ts: number }[]>();
   files = new Map<string, WorkspaceFile & { content: Buffer }>();
+  private passwordHashes = new Map<string, string>();
 
   createUser(input: Omit<User, "id" | "verified" | "createdAt">) {
     const user: User = {
@@ -36,6 +38,21 @@ export class UniSyncStore {
     };
     this.users.set(user.id, user);
     return user;
+  }
+
+  createUserWithPassword(input: Omit<User, "id" | "verified" | "createdAt">, passwordHash: string) {
+    const user = this.createUser(input);
+    this.passwordHashes.set(user.id, passwordHash);
+    return user;
+  }
+
+  findUserCredentials(identifier: string): UserCredentials | null {
+    const user = [...this.users.values()].find(
+      (candidate) => candidate.phone === identifier || candidate.studentId === identifier
+    );
+    if (!user) return null;
+    const passwordHash = this.passwordHashes.get(user.id);
+    return passwordHash ? { user, passwordHash } : null;
   }
 
   issueOtp(phone: string) {

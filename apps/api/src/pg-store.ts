@@ -21,6 +21,7 @@ import type {
   PayoutRequest,
   Ride,
   User,
+  UserCredentials,
   WorkspaceFile,
 } from "./types.js";
 
@@ -72,6 +73,32 @@ export class PgStore {
       [randomUUID(), input.studentId, input.phone, input.name, input.role]
     );
     return row!;
+  }
+
+  async createUserWithPassword(
+    input: Omit<User, "id" | "verified" | "createdAt">,
+    passwordHash: string
+  ): Promise<User> {
+    const row = await queryOne<User>(
+      `INSERT INTO users (id, student_id, phone, name, role, verified, password_hash)
+       VALUES ($1, $2, $3, $4, $5::user_role, false, $6)
+       RETURNING id, student_id AS "studentId", phone, name, role, verified,
+                 created_at AS "createdAt"`,
+      [randomUUID(), input.studentId, input.phone, input.name, input.role, passwordHash]
+    );
+    return row!;
+  }
+
+  async findUserCredentials(identifier: string): Promise<UserCredentials | null> {
+    const row = await queryOne<User & { passwordHash: string | null }>(
+      `SELECT id, student_id AS "studentId", phone, name, role, verified,
+              created_at AS "createdAt", password_hash AS "passwordHash"
+       FROM users WHERE phone = $1 OR student_id = $1`,
+      [identifier]
+    );
+    if (!row?.passwordHash) return null;
+    const { passwordHash, ...user } = row;
+    return { user, passwordHash };
   }
 
   async findUserByStudentId(studentId: string): Promise<User | null> {

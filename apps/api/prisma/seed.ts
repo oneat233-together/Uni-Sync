@@ -153,7 +153,7 @@ async function main() {
     });
   }
 
-  // Real demo accounts (OTP codes are issued at runtime — nothing fabricated)
+  // Seeded staff identities do not receive password credentials.
   const lecturer = await db.user.upsert({
     where: { studentId: "ATU/STAFF/001" },
     update: {},

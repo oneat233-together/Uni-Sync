@@ -27,6 +27,22 @@ describe("OTP lifecycle", () => {
   });
 });
 
+describe("password credentials", () => {
+  it("looks up credentials by student ID or phone without exposing hashes on the user", () => {
+    const user = store.createUserWithPassword({
+      studentId: "ATU/CS/2024/001",
+      phone: "+233244000001",
+      name: "Ama Kyei",
+      role: "student",
+    }, "salted-hash");
+
+    expect(store.findUserCredentials(user.studentId)).toEqual({ user, passwordHash: "salted-hash" });
+    expect(store.findUserCredentials(user.phone)?.user.id).toBe(user.id);
+    expect(user).not.toHaveProperty("passwordHash");
+    expect(user.verified).toBe(false);
+  });
+});
+
 // ── Groups ─────────────────────────────────────────────────────────────
 describe("Group creation", () => {
   it("generates a unique, human-readable Group ID", () => {

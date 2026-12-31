@@ -60,15 +60,11 @@ export async function apiRequest<T = unknown>(
 // ── Auth ──────────────────────────────────────────────────────────────────────
 
 export const register = (body: {
-  studentId: string; phone: string; name: string; email: string;
-}) => apiRequest<{
-  userId: string;
-  otpSent: boolean;
-  deliveryChannel: "sms" | "email";
-  developmentOtp?: string;
-}>(
-  "/auth/register", { method: "POST", body }
-);
+  studentId: string; phone: string; name: string; password: string;
+}) => apiRequest<{ userId: string }>("/auth/register", { method: "POST", body });
+
+export const loginWithPassword = (body: { identifier: string; password: string }) =>
+  apiRequest<{ token: string; user: User }>("/auth/login", { method: "POST", body });
 
 export const verifyOtp = (body: { phone: string; code: string }) =>
   apiRequest<{ token: string; user: User }>("/auth/verify", { method: "POST", body });

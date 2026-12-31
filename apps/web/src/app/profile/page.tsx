@@ -88,7 +88,7 @@ export default function ProfilePage() {
       <header className="topbar">
         <div>
           <h1>Profile</h1>
-          <p>Your verified campus identity and personal details.</p>
+          <p>Your campus identity and personal details.</p>
         </div>
         {isLoggedIn && (
           <button className="button ghost" onClick={logout} style={{ fontSize: "0.84rem" }}>

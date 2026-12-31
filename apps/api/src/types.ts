@@ -10,6 +10,11 @@ export interface User {
   createdAt: string;
 }
 
+export interface UserCredentials {
+  user: User;
+  passwordHash: string;
+}
+
 export interface Group {
   id: string;
   code: string;

@@ -147,7 +147,7 @@ export default function OverviewPage() {
           </p>
         </div>
         {!isLoggedIn && (
-          <Link className="button" href="/auth/register">Sign in to UniSync</Link>
+          <Link className="button" href="/auth/login">Sign in to UniSync</Link>
         )}
       </header>
 
@@ -155,9 +155,7 @@ export default function OverviewPage() {
           {!isLoggedIn ? (
           <div style={{ gridColumn: "1/-1" }}>
             <p className="muted" style={{ fontSize: "0.86rem", margin: 0 }}>
-              Sign in to see your live stats. Demo: phone{" "}
-              <strong style={{ color: "var(--text)" }}>+233240000001</strong>, OTP{" "}
-              <strong style={{ color: "var(--text)" }}>123456</strong>.
+              Sign in to see your live stats, or create an account to get started.
             </p>
           </div>
         ) : isLoggedIn && summary === null ? (
@@ -189,7 +187,7 @@ export default function OverviewPage() {
               <div>
                 <h2>Platform modules</h2>
                 <span className="muted" style={{ fontSize: "0.85rem" }}>
-                  Four independent systems, one verified campus identity
+                  Four independent systems, one campus identity
                 </span>
               </div>
               <span className="pill"><Sparkles size={13} /> Unified</span>
@@ -260,7 +258,7 @@ export default function OverviewPage() {
           <article className="card">
             <h3 style={{ margin: "0 0 4px" }}>Quick actions</h3>
             <p className="muted" style={{ margin: "0 0 16px", fontSize: "0.84rem" }}>
-              Start a verified campus workflow
+              Start a campus workflow
             </p>
             <div className="grid grid-2" style={{ gap: 10 }}>
               <Link className="button" href="/workspace/new">Create group</Link>
@@ -302,16 +300,6 @@ export default function OverviewPage() {
             </p>
           </article>
 
-          {!isLoggedIn && (
-            <article className="card" data-module="treasury">
-              <h3 style={{ margin: "0 0 8px" }}>Demo access</h3>
-              <p className="muted" style={{ fontSize: "0.84rem", margin: 0 }}>
-                Sign in with phone <strong style={{ color: "var(--text)" }}>+233240000001</strong> and
-                OTP <strong style={{ color: "var(--text)" }}>123456</strong> to explore seeded data.
-                A course-rep account is available on <strong style={{ color: "var(--text)" }}>+233240000002</strong>.
-              </p>
-            </article>
-          )}
         </div>
       </section>
     </AppShell>

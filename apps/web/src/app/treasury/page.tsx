@@ -465,7 +465,6 @@ export default function TreasuryPage() {
               </div>
               <p className="muted" style={{ margin: "8px 0 0", fontSize: "0.82rem" }}>
                 Sign in and open a group workspace to see live payment data.
-                Demo: <strong style={{ color: "var(--text)" }}>+233240000001</strong> / OTP <strong style={{ color: "var(--text)" }}>123456</strong>
               </p>
             </article>
           )}

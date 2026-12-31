@@ -23,8 +23,7 @@ import { prismaReady, initPrisma } from "./prisma.js";
 import { getPool, isDbConfigured } from "./db.js";
 import { assertApiProductionConfig } from "./production-config.js";
 import { memStore, pgStore } from "./shared/store.js";
-import { revokeOtp } from "./services/otp.js";
-import { sendRegistrationOtp } from "./services/registration-otp.js";
+import { hashPassword, verifyPassword } from "./services/password.js";
 
 declare module "@fastify/jwt" {
   interface FastifyJWT {
@@ -87,10 +86,10 @@ app.post("/auth/register", {
 }, async (request, reply) => {
   const { z } = await import("zod");
   const body = z.object({
-    studentId: z.string().min(4),
-    phone: z.string().regex(/^\+?[0-9]{9,15}$/),
-    name: z.string().min(2),
-    email: z.string().trim().toLowerCase().email().max(254),
+    studentId: z.string().trim().min(4).max(64),
+    phone: z.string().trim().regex(/^\+?[0-9]{9,15}$/),
+    name: z.string().trim().min(2).max(120),
+    password: z.string().min(8).max(128),
   }).parse(request.body);
 
   const { pgStore, memStore } = await import("./shared/store.js");
@@ -105,32 +104,43 @@ app.post("/auth/register", {
     return reply.status(409).send({ error: "Student ID or phone is already registered" });
   }
 
-  const code = pgStore() ? pgStore()!.issueOtp(body.phone) : memStore()!.issueOtp(body.phone);
-  const delivery = await sendRegistrationOtp(body.phone, body.email, code, {
-    nodeEnv: process.env.NODE_ENV,
-    onError: (provider, error) =>
-      request.log.error({ err: error, provider }, "OTP delivery provider failed"),
-  });
-  if (process.env.NODE_ENV === "production" && delivery.status !== "sent") {
-    revokeOtp(body.phone);
-    request.log.error(
-      { deliveryChannel: delivery.channel, deliveryStatus: delivery.status },
-      "OTP delivery is unavailable",
-    );
-    return reply.status(503).send({ error: "OTP delivery is unavailable; try again later" });
+  const passwordHash = await hashPassword(body.password);
+  const { password: _password, ...userInput } = body;
+  const user = store
+    ? await store.createUserWithPassword({ ...userInput, role: "student" }, passwordHash)
+    : memStore()!.createUserWithPassword({ ...userInput, role: "student" }, passwordHash);
+
+  return reply.code(201).send({ userId: user.id });
+});
+
+app.post("/auth/login", {
+  config: {
+    rateLimit: {
+      max: 10,
+      timeWindow: "15 minutes",
+      keyGenerator: (request) => {
+        const identifier = (request.body as { identifier?: unknown } | undefined)?.identifier;
+        return `${request.ip}:${typeof identifier === "string" ? identifier : "invalid"}`;
+      },
+    },
+  },
+}, async (request, reply) => {
+  const { z } = await import("zod");
+  const body = z.object({
+    identifier: z.string().trim().min(4).max(254),
+    password: z.string().min(1).max(128),
+  }).parse(request.body);
+
+  const { pgStore, memStore } = await import("./shared/store.js");
+  const credentials = pgStore()
+    ? await pgStore()!.findUserCredentials(body.identifier)
+    : memStore()!.findUserCredentials(body.identifier);
+  if (!credentials || !(await verifyPassword(body.password, credentials.passwordHash))) {
+    return reply.status(401).send({ error: "Invalid student ID/phone or password" });
   }
 
-  const { email: _email, ...userInput } = body;
-  const user = store
-    ? await store.createUser({ ...userInput, role: "student" })
-    : memStore()!.createUser({ ...userInput, role: "student" });
-
-  return reply.code(201).send({
-    userId: user.id,
-    otpSent: delivery.status === "sent" || delivery.status === "queued",
-    deliveryChannel: delivery.channel,
-    developmentOtp: process.env.NODE_ENV === "production" ? undefined : code,
-  });
+  const token = app.jwt.sign({ sub: credentials.user.id, role: credentials.user.role });
+  return { token, user: credentials.user };
 });
 
 app.post("/auth/verify", {

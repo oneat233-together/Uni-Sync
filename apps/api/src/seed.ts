@@ -115,9 +115,7 @@ export async function seedDemoData(): Promise<void> {
   ride("Kasoa", "Kasoa Market", 40, 1);
   ride("Madina", "Madina Station", 65, 3);
 
-  console.log(
-    `[UniSync] Demo data seeded — group ${group.code}, demo login ${DEMO.studentPhone} (OTP 123456)`
-  );
+  console.log(`[UniSync] Demo data seeded — group ${group.code}`);
 }
 
 void seedDemoData();
