@@ -66,7 +66,7 @@ export default function VerifyPage() {
   };
 
   return (
-    <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", padding: 24 }}>
+    <main style={{ minHeight: "100vh", display: "grid", placeItems: "center", padding: 24 }}>
       <div style={{ width: "100%", maxWidth: 400 }}>
         <div style={{ textAlign: "center", marginBottom: 30 }}>
           <div className="brand-mark" style={{ width: 50, height: 50, borderRadius: 15, margin: "0 auto 14px" }}>
@@ -92,6 +92,7 @@ export default function VerifyPage() {
                 onKeyDown={(e) => handleKeyDown(i, e)}
                 maxLength={1}
                 inputMode="numeric"
+                aria-label={`Verification code digit ${i + 1}`}
                 className="tabular"
                 style={{
                   width: 48,
@@ -125,6 +126,6 @@ export default function VerifyPage() {
           </p>
         </form>
       </div>
-    </div>
+    </main>
   );
 }

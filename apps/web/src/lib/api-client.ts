@@ -51,6 +51,16 @@ export async function apiRequest<T = unknown>(
   }
 
   if (!res.ok) {
+    if (res.headers.get("x-render-routing") === "no-server") {
+      throw new Error(
+        `The configured UniSync API at ${base} has no running Render service. Deploy the API service and redeploy the Web service with its URL.`,
+      );
+    }
+    if (res.status === 405) {
+      throw new Error(
+        `The configured UniSync API at ${base} rejected this API request with 405. NEXT_PUBLIC_API_URL may point to the Web service instead of the API service.`,
+      );
+    }
     const err = await res.json().catch(() => ({ error: res.statusText }));
     throw new Error((err as { error?: string }).error ?? "Request failed");
   }

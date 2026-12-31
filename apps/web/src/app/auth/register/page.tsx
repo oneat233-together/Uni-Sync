@@ -48,7 +48,7 @@ export default function RegisterPage() {
   };
 
   return (
-    <div style={{
+    <main style={{
       minHeight: "100vh", display: "grid", placeItems: "center",
       padding: "24px 16px",
       background: "radial-gradient(900px 520px at 50% -10%, color-mix(in srgb, var(--cyan) 8%, transparent), transparent 60%), var(--bg)",
@@ -146,6 +146,6 @@ export default function RegisterPage() {
           </p>
         </form>
       </div>
-    </div>
+    </main>
   );
 }

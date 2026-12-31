@@ -29,6 +29,36 @@ describe("API client configuration", () => {
     );
   });
 
+  it("explains when the configured API URL points to the web service", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "https://uni-sync-1.onrender.com");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: false,
+      status: 405,
+      headers: new Headers(),
+      json: async () => ({}),
+    }));
+
+    await expect(apiRequest("/auth/register")).rejects.toThrow(
+      "NEXT_PUBLIC_API_URL may point to the Web service instead of the API service",
+    );
+  });
+
+  it("explains when Render has no service deployed at the API URL", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "https://unisync-oneat233-api.onrender.com");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: false,
+      status: 404,
+      headers: new Headers({ "x-render-routing": "no-server" }),
+      json: async () => ({}),
+    }));
+
+    await expect(apiRequest("/auth/register")).rejects.toThrow(
+      "has no running Render service",
+    );
+  });
+
   it("uses localhost only in development when no API URL is configured", async () => {
     vi.stubEnv("NODE_ENV", "development");
     vi.stubEnv("NEXT_PUBLIC_API_URL", "");
