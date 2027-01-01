@@ -292,6 +292,36 @@ app.get("/health", async () => ({
   store: prismaReady() ? "postgres(prisma)" : isDbConfigured() ? "postgres(pg)" : "memory",
 }));
 
+app.get("/integrations/status", async () => {
+  const https = (value: string | undefined) => {
+    if (!value) return false;
+    try {
+      return new URL(value).protocol === "https:";
+    } catch {
+      return false;
+    }
+  };
+  return {
+    database: prismaReady(),
+    storage: Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY),
+    sms: Boolean(process.env.ARKESEL_API_KEY),
+    gmail: Boolean(
+      process.env.GOOGLE_CLIENT_ID &&
+      process.env.GOOGLE_CLIENT_SECRET &&
+      process.env.GOOGLE_REFRESH_TOKEN &&
+      process.env.GMAIL_FROM
+    ),
+    payments: https(process.env.CORE_PAYMENTS_URL),
+    guacamole: Boolean(
+      https(process.env.GUACAMOLE_URL) &&
+      process.env.GUACAMOLE_ADMIN_USER &&
+      process.env.GUACAMOLE_ADMIN_PASSWORD &&
+      process.env.GUACAMOLE_RDP_USERNAME &&
+      process.env.GUACAMOLE_RDP_PASSWORD
+    ),
+  };
+});
+
 app.setErrorHandler((error: FastifyError, request, reply) => {
   request.log.error(error);
   if (error.validation) {

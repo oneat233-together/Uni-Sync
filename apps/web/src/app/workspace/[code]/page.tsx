@@ -23,6 +23,7 @@ import {
   getAudit,
   getGroup,
   assignActiveHost,
+  getHostSelection,
   getWorkspaceFileOpenUrl,
   getWorkspaceFiles,
   type Group,
@@ -131,6 +132,12 @@ export default function WorkspacePage({ params }: { params: Promise<{ code: stri
   const [showUpload, setShowUpload] = useState(false);
   const [showMeeting, setShowMeeting] = useState(false);
   const [assigningHost, setAssigningHost] = useState(false);
+  const [hostDetails, setHostDetails] = useState<{
+    hostUserId: string | null;
+    tailscaleIp?: string;
+    rdpEnabled?: boolean;
+    executablePath?: string;
+  } | null>(null);
   const [loading, setLoading] = useState(true);
   const { status: wsStatus, lastMessage } = useWebSocket(
     Boolean(token && group),
@@ -161,6 +168,9 @@ export default function WorkspacePage({ params }: { params: Promise<{ code: stri
           getAudit(g.id, token).catch(() => []),
           getWorkspaceFiles(g.id, token).catch(() => []),
         ]);
+        getHostSelection(g.id, undefined, token)
+          .then(setHostDetails)
+          .catch(() => setHostDetails(null));
         setActivities(Array.isArray(auditRows) ? auditRows : []);
         setFiles(Array.isArray(fileRows) ? fileRows : []);
         setActiveFile(Array.isArray(fileRows) && fileRows.length ? fileRows[0] : null);
@@ -491,17 +501,25 @@ export default function WorkspacePage({ params }: { params: Promise<{ code: stri
               <span className="pill warning"><Monitor size={13} /> Host node</span>
             </div>
             <div className="surface-recessed" style={{ display: "grid", gap: 6, fontSize: "0.8rem", marginBottom: 14 }}>
-              <div style={{ display: "flex", justifyContent: "space-between" }}><span className="muted">Tailscale address</span><strong className="tabular">100.94.12.7:3389</strong></div>
-              <div style={{ display: "flex", justifyContent: "space-between" }}><span className="muted">Client command</span><strong className="tabular">mstsc /v:100.94.12.7:3389</strong></div>
+              <div style={{ display: "flex", justifyContent: "space-between" }}>
+                <span className="muted">Tailscale address</span>
+                <strong className="tabular">{hostDetails?.tailscaleIp ? `${hostDetails.tailscaleIp}:3389` : "No host reported"}</strong>
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between" }}>
+                <span className="muted">Client command</span>
+                <strong className="tabular">{hostDetails?.tailscaleIp ? `mstsc /v:${hostDetails.tailscaleIp}:3389` : "Unavailable"}</strong>
+              </div>
               <div style={{ display: "flex", justifyContent: "space-between" }}><span className="muted">Host kill-switch</span><strong>Double-tap Esc</strong></div>
             </div>
             <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
               <button
                 className="button ghost"
                 style={{ flex: 1, fontSize: "0.76rem" }}
+                disabled={!hostDetails?.tailscaleIp}
                 onClick={() => {
+                  const command = `mstsc /v:${hostDetails?.tailscaleIp}:3389`;
                   navigator.clipboard
-                    .writeText("mstsc /v:100.94.12.7:3389")
+                    .writeText(command)
                     .then(() => toast("RDP command copied", "success"));
                 }}
               >
@@ -525,6 +543,7 @@ export default function WorkspacePage({ params }: { params: Promise<{ code: stri
             <button
               className="button secondary"
               style={{ width: "100%", fontSize: "0.8rem" }}
+              disabled={!hostDetails?.rdpEnabled || !hostDetails?.tailscaleIp}
               onClick={async () => {
                 try {
                   const res = await fetch(

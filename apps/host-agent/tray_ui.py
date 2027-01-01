@@ -34,6 +34,7 @@ except ImportError:
 API_BASE = os.environ.get("UNISYNC_API_URL", "http://localhost:4000")
 AUTH_TOKEN = os.environ.get("UNISYNC_TOKEN", "")
 PROJECT_ROOT = Path(os.environ.get("UNISYNC_PROJECT_ROOT", Path.home() / "UniSync_Projects"))
+GROUP_ID = os.environ.get("UNISYNC_GROUP_ID", "")
 TAILSCALE_IP = os.environ.get("UNISYNC_TAILSCALE_IP", "")
 RDP_ENABLED = os.environ.get("UNISYNC_RDP_ENABLED", "false").lower() == "true"
 HOST_AGENT_VERSION = os.environ.get("UNISYNC_HOST_AGENT_VERSION", "1.0.0")
@@ -359,4 +360,6 @@ if __name__ == "__main__":
     import sys
     if len(sys.argv) > 1:
         tray.group_id = sys.argv[1]
+    elif GROUP_ID:
+        tray.group_id = GROUP_ID
     tray.run()

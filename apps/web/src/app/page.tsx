@@ -87,6 +87,7 @@ export default function OverviewPage() {
   const { status: wsStatus } = useWebSocket(isLoggedIn, token ?? undefined);
   const [now, setNow] = useState("");
   const [summary, setSummary] = useState<Summary | null>(null);
+  const [integrations, setIntegrations] = useState<Record<string, boolean> | null>(null);
 
   useEffect(() => {
     const fmt = () =>
@@ -102,6 +103,17 @@ export default function OverviewPage() {
       .then(setSummary)
       .catch(() => {});
   }, [isLoggedIn, token]);
+
+  useEffect(() => {
+    const api = process.env.NEXT_PUBLIC_API_URL;
+    if (!api) return;
+    fetch(`${api.replace(/\/+$/, "")}/integrations/status`)
+      .then((response) => response.ok ? response.json() : null)
+      .then((status) => {
+        if (status && typeof status === "object") setIntegrations(status as Record<string, boolean>);
+      })
+      .catch(() => setIntegrations(null));
+  }, []);
 
   const firstName = user?.name?.split(" ")[0] ?? "there";
 
@@ -274,8 +286,8 @@ export default function OverviewPage() {
               {[
                 { label: "Core API", value: "Operational", ok: true },
                 { label: "Event stream", value: wsStatus === "connected" ? "Connected" : "Standby", ok: wsStatus === "connected" },
-                { label: "MoMo gateway", value: "Sandbox", ok: true },
-                { label: "SMS dispatch", value: "Sandbox", ok: true },
+                { label: "MoMo gateway", value: integrations?.payments ? "Configured" : "Not configured", ok: Boolean(integrations?.payments) },
+                { label: "SMS dispatch", value: integrations?.sms ? "Configured" : "Not configured", ok: Boolean(integrations?.sms) },
               ].map((row) => (
                 <div key={row.label} style={{
                   display: "flex", alignItems: "center", gap: 10, fontSize: "0.86rem",

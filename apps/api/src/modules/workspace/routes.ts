@@ -576,6 +576,23 @@ async function workspacePlugin(fastify: FastifyInstance): Promise<void> {
       controlToken,
       launchCommand,
     });
+    if (launchCommand) {
+      await queryOne(
+        `INSERT INTO host_commands (
+           id, group_id, target_host_id, viewer_user_id, command_type,
+           software_name, command, project_root_path, status
+         ) VALUES ($1,$2,$3,$4,'launch',$5,$6,$7,'pending')`,
+        [
+          randomUUID(),
+          id,
+          hostUserId,
+          request.user.sub,
+          body.softwareName ?? null,
+          launchCommand,
+          group.topic ? null : null,
+        ]
+      );
+    }
     return {
       sessionId: session.id,
       tailscaleIp: report.tailscaleIp,
@@ -667,6 +684,31 @@ async function workspacePlugin(fastify: FastifyInstance): Promise<void> {
       if (!connectionResponse.ok) throw new Error("Guacamole connection creation failed");
       const connection = await connectionResponse.json() as { identifier?: string };
       if (!connection.identifier) throw new Error("Guacamole connection response was invalid");
+      if (body.softwareName) {
+        const executable = await queryOne<{ executablePath: string | null }>(
+          `SELECT executable_path AS "executablePath"
+           FROM host_capabilities
+           WHERE group_id=$1 AND user_id=$2 AND lower(software_name)=lower($3)
+           ORDER BY reported_at DESC LIMIT 1`,
+          [id, hostUserId, body.softwareName]
+        );
+        if (executable?.executablePath) {
+          await queryOne(
+            `INSERT INTO host_commands (
+               id, group_id, target_host_id, viewer_user_id, command_type,
+               software_name, command, project_root_path, status
+             ) VALUES ($1,$2,$3,$4,'launch',$5,$6,NULL,'pending')`,
+            [
+              randomUUID(),
+              id,
+              hostUserId,
+              request.user.sub,
+              body.softwareName,
+              executable.executablePath,
+            ]
+          );
+        }
+      }
       return {
         url: `${guacamoleUrl}/#/client/${encodeURIComponent(connection.identifier)}?token=${encodeURIComponent(tokenData.authToken)}`,
         connectionIdentifier: connection.identifier,
