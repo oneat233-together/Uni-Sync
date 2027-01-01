@@ -43,6 +43,7 @@ SFTP_HOST = os.environ.get("UNISYNC_SFTP_HOST", "")
 SFTP_PORT = int(os.environ.get("UNISYNC_SFTP_PORT", "22"))
 SFTP_USERNAME = os.environ.get("UNISYNC_SFTP_USERNAME", "")
 CLOUD_SYNC_ENABLED = os.environ.get("UNISYNC_CLOUD_SYNC_ENABLED", "false").lower() == "true"
+AUTO_START = os.environ.get("UNISYNC_AUTO_START", "false").lower() == "true"
 
 
 # ── Tray icon drawing ─────────────────────────────────────────────────────────
@@ -77,7 +78,7 @@ def _report_host_software(group_id: str) -> None:
     ]
     executable_paths = {
         app.canonical_name: app.executable_path
-        for app in scan_installed_software()
+        for app in detected
         if app.executable_path
     }
     report = {
@@ -325,24 +326,28 @@ class UniSyncTray:
             print("[UniSync] Cannot start tray — pystray not installed.")
             return
 
-        self._poll_thread = threading.Thread(
-            target=self._report_while_hosting,
-            daemon=True,
-        )
-        self._poll_thread.start()
-        if self.group_id:
-            threading.Thread(
-                target=_poll_host_commands,
-                args=(self.group_id,),
-                daemon=True,
-            ).start()
-
         self._icon = pystray.Icon(
             name="UniSync",
             icon=_make_icon(self.is_hosting),
             title="UniSync Host Agent",
             menu=self._build_menu(),
         )
+
+        self._poll_thread = threading.Thread(
+            target=self._report_while_hosting,
+            daemon=True,
+        )
+        self._poll_thread.start()
+        if self.group_id and AUTH_TOKEN:
+            threading.Thread(
+                target=_poll_host_commands,
+                args=(self.group_id,),
+                daemon=True,
+            ).start()
+
+        if AUTO_START and self.group_id and AUTH_TOKEN:
+            self._start_hosting()
+
         print(f"[UniSync] Tray agent started. Project root: {PROJECT_ROOT}")
         print(f"[UniSync] Free disk: {_free_gb()} GB")
         self._icon.run()

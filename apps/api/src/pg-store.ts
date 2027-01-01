@@ -701,10 +701,10 @@ export class PgStore {
   ): Promise<void> {
     await queryOne(
       `INSERT INTO host_agent_reports (
-         group_id, user_id, installed_software, tailscale_ip, rdp_enabled,
+         id, group_id, user_id, installed_software, tailscale_ip, rdp_enabled,
          host_agent_version, executable_paths, reported_at
        )
-       VALUES ($1, $2, $3::jsonb, $4, $5, $6, $7::jsonb, now())
+       VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8::jsonb, now())
        ON CONFLICT (group_id, user_id) DO UPDATE SET
          installed_software = EXCLUDED.installed_software,
          tailscale_ip = EXCLUDED.tailscale_ip,
@@ -713,7 +713,7 @@ export class PgStore {
          executable_paths = EXCLUDED.executable_paths,
          reported_at = now()`,
       [
-        groupId, userId, JSON.stringify(installedSoftware),
+        randomUUID(), groupId, userId, JSON.stringify(installedSoftware),
         meta.tailscaleIp ?? null, meta.rdpEnabled ?? false,
         meta.hostAgentVersion ?? null, JSON.stringify(meta.executablePaths ?? {}),
       ]
