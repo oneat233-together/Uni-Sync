@@ -30,7 +30,7 @@ CREATE INDEX "host_commands_target_status_idx" ON "host_commands"("group_id","ta
 CREATE TABLE "control_leases" (
   "id" UUID NOT NULL, "group_id" UUID NOT NULL, "host_user_id" UUID NOT NULL,
   "viewer_user_id" UUID NOT NULL, "software_name" TEXT NOT NULL,
-  "lease_expires_at" TIMESTAMP(3) NOT NULL, "status" TEXT NOT NOT NULL DEFAULT 'active',
+  "lease_expires_at" TIMESTAMP(3) NOT NULL, "status" TEXT NOT NULL DEFAULT 'active',
   "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT "control_leases_pkey" PRIMARY KEY ("id")
 );
