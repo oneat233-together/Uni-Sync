@@ -18,7 +18,7 @@ CREATE TABLE "project_hosts" (
 
 CREATE TABLE "host_commands" (
   "id" UUID NOT NULL, "group_id" UUID NOT NULL, "target_host_id" UUID NOT NULL,
-  "viewer_user_id" UUID NOT NULL, "command_type" TEXT NOT NOT NULL,
+  "viewer_user_id" UUID NOT NULL, "command_type" TEXT NOT NULL,
   "software_name" TEXT, "command" TEXT NOT NULL, "project_root_path" TEXT,
   "status" TEXT NOT NULL DEFAULT 'pending', "error" TEXT,
   "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
