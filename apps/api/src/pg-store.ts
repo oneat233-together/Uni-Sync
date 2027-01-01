@@ -690,15 +690,102 @@ export class PgStore {
   async saveHostAgentReport(
     groupId: string,
     userId: string,
-    installedSoftware: Array<{ name: string; version?: string }>
+    installedSoftware: Array<{ name: string; version?: string }>,
+    meta: {
+      tailscaleIp?: string;
+      rdpEnabled?: boolean;
+      hostAgentVersion?: string;
+      executablePaths?: Record<string, string>;
+    } = {}
   ): Promise<void> {
     await queryOne(
-      `INSERT INTO host_agent_reports (group_id, user_id, installed_software, reported_at)
-       VALUES ($1, $2, $3::jsonb, now())
+      `INSERT INTO host_agent_reports (
+         group_id, user_id, installed_software, tailscale_ip, rdp_enabled,
+         host_agent_version, executable_paths, reported_at
+       )
+       VALUES ($1, $2, $3::jsonb, $4, $5, $6, $7::jsonb, now())
        ON CONFLICT (group_id, user_id) DO UPDATE SET
          installed_software = EXCLUDED.installed_software,
+         tailscale_ip = EXCLUDED.tailscale_ip,
+         rdp_enabled = EXCLUDED.rdp_enabled,
+         host_agent_version = EXCLUDED.host_agent_version,
+         executable_paths = EXCLUDED.executable_paths,
          reported_at = now()`,
-      [groupId, userId, JSON.stringify(installedSoftware)]
+      [
+        groupId, userId, JSON.stringify(installedSoftware),
+        meta.tailscaleIp ?? null, meta.rdpEnabled ?? false,
+        meta.hostAgentVersion ?? null, JSON.stringify(meta.executablePaths ?? {}),
+      ]
+    );
+  }
+
+  async getHostAgentReport(groupId: string, userId: string): Promise<{
+    tailscaleIp: string | null;
+    rdpEnabled: boolean;
+    executablePaths: Record<string, string>;
+  } | null> {
+    return queryOne(
+      `SELECT tailscale_ip AS "tailscaleIp", rdp_enabled AS "rdpEnabled",
+             executable_paths AS "executablePaths"
+       FROM host_agent_reports
+       WHERE group_id = $1 AND user_id = $2
+         AND reported_at >= now() - interval '2 minutes'`,
+      [groupId, userId]
+    );
+  }
+
+  async createRdpSession(input: {
+    groupId: string;
+    hostUserId: string;
+    viewerUserId: string;
+    tailscaleIp: string;
+    controlToken: string;
+    launchCommand?: string;
+  }): Promise<{ id: string; expiresAt: string }> {
+    const row = await queryOne<{ id: string; expiresAt: string }>(
+      `INSERT INTO rdp_sessions (
+         id, group_id, host_user_id, viewer_user_id, tailscale_ip,
+         control_token, token_expires_at, launch_command,
+         command_status, status
+       )
+       VALUES (
+         $1, $2, $3, $4, $5, $6, now() + interval '60 seconds',
+         $7, CASE WHEN $7 IS NULL THEN 'none' ELSE 'pending' END, 'connecting'
+       )
+       RETURNING id, token_expires_at AS "expiresAt"`,
+      [
+        randomUUID(), input.groupId, input.hostUserId, input.viewerUserId,
+        input.tailscaleIp, input.controlToken, input.launchCommand ?? null,
+      ]
+    );
+    return row!;
+  }
+
+  async getPendingHostCommand(groupId: string, hostUserId: string): Promise<{
+    commandId: string;
+    command: string;
+  } | null> {
+    return queryOne(
+      `SELECT id AS "commandId", launch_command AS command
+       FROM rdp_sessions
+       WHERE group_id = $1 AND host_user_id = $2
+         AND command_status = 'pending' AND launch_command IS NOT NULL
+       ORDER BY created_at DESC LIMIT 1`,
+      [groupId, hostUserId]
+    );
+  }
+
+  async completeHostCommand(
+    groupId: string,
+    hostUserId: string,
+    commandId: string,
+    status: "completed" | "failed",
+    error?: string
+  ): Promise<void> {
+    await queryOne(
+      `UPDATE rdp_sessions SET command_status = $4, command_error = $5
+       WHERE id = $3 AND group_id = $1 AND host_user_id = $2`,
+      [groupId, hostUserId, commandId, status, error ?? null]
     );
   }
 

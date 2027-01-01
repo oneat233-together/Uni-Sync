@@ -10,6 +10,7 @@ Requirements: pystray, Pillow, psutil, requests
 import os
 import platform
 import shutil
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -32,6 +33,9 @@ except ImportError:
 API_BASE = os.environ.get("UNISYNC_API_URL", "http://localhost:4000")
 AUTH_TOKEN = os.environ.get("UNISYNC_TOKEN", "")
 PROJECT_ROOT = Path(os.environ.get("UNISYNC_PROJECT_ROOT", Path.home() / "UniSync_Projects"))
+TAILSCALE_IP = os.environ.get("UNISYNC_TAILSCALE_IP", "")
+RDP_ENABLED = os.environ.get("UNISYNC_RDP_ENABLED", "false").lower() == "true"
+HOST_AGENT_VERSION = os.environ.get("UNISYNC_HOST_AGENT_VERSION", "1.0.0")
 
 
 # ── Tray icon drawing ─────────────────────────────────────────────────────────
@@ -63,13 +67,73 @@ def _report_host_software(group_id: str) -> None:
         }
         for app in scan_installed_software()
     ]
+    executable_paths = {
+        app.canonical_name: app.executable_path
+        for app in scan_installed_software()
+        if app.executable_path
+    }
+    report = {
+        "installedSoftware": software,
+        "rdpEnabled": RDP_ENABLED,
+        "hostAgentVersion": HOST_AGENT_VERSION,
+        "executablePaths": executable_paths,
+    }
+    if TAILSCALE_IP:
+        report["tailscaleIp"] = TAILSCALE_IP
     response = requests.post(
         f"{API_BASE}/groups/{group_id}/host-report",
-        json={"installedSoftware": software},
+        json=report,
         headers=_headers(),
         timeout=30,
     )
     response.raise_for_status()
+
+
+def _launch_command(command: str) -> None:
+    executable = shutil.which(command)
+    if executable:
+        subprocess.Popen([executable], shell=False)
+        return
+    if os.path.exists(command):
+        subprocess.Popen([command], shell=False)
+        return
+    os.startfile(command)
+
+
+def _poll_host_commands(group_id: str) -> None:
+    while True:
+        time.sleep(5)
+        try:
+            response = requests.get(
+                f"{API_BASE}/groups/{group_id}/host-command",
+                headers=_headers(),
+                timeout=15,
+            )
+            response.raise_for_status()
+            command = response.json().get("command")
+            if not command:
+                continue
+            try:
+                _launch_command(command["command"])
+                requests.post(
+                    f"{API_BASE}/groups/{group_id}/host-command-complete",
+                    json={"commandId": command["commandId"], "status": "completed"},
+                    headers=_headers(),
+                    timeout=15,
+                ).raise_for_status()
+            except Exception as exc:
+                requests.post(
+                    f"{API_BASE}/groups/{group_id}/host-command-complete",
+                    json={
+                        "commandId": command["commandId"],
+                        "status": "failed",
+                        "error": str(exc)[:500],
+                    },
+                    headers=_headers(),
+                    timeout=15,
+                ).raise_for_status()
+        except requests.RequestException as exc:
+            print(f"[UniSync] Host command poll failed: {exc}")
 
 
 # ── Disk space ────────────────────────────────────────────────────────────────
@@ -173,6 +237,12 @@ class UniSyncTray:
             daemon=True,
         )
         self._poll_thread.start()
+        if self.group_id:
+            threading.Thread(
+                target=_poll_host_commands,
+                args=(self.group_id,),
+                daemon=True,
+            ).start()
 
         self._icon = pystray.Icon(
             name="UniSync",

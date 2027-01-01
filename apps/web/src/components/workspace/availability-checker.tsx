@@ -7,7 +7,7 @@
  */
 
 import { useState } from "react";
-import { CheckCircle2, ExternalLink, Loader2, Monitor, Wifi, WifiOff } from "lucide-react";
+import { CheckCircle2, Copy, ExternalLink, Loader2, Monitor, Wifi, WifiOff } from "lucide-react";
 import type { RegistrySoftware } from "@/lib/api-client";
 import { useToast } from "@/components/toast-provider";
 
@@ -30,6 +30,7 @@ export function AvailabilityChecker({ software, groupId, token }: Props) {
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [launchingMember, setLaunchingMember] = useState<string | null>(null);
+  const [connectHint, setConnectHint] = useState<string | null>(null);
 
   if (software.executionMode !== "remote_host") return null;
 
@@ -72,9 +73,20 @@ export function AvailabilityChecker({ software, groupId, token }: Props) {
         },
         body: JSON.stringify({ memberId, softwareName: software.name }),
       });
-      const data = await res.json() as { error?: string };
+      const data = await res.json() as {
+        error?: string;
+        connectHint?: string;
+        launchCommand?: string;
+        launchStatus?: string;
+      };
       if (!res.ok) throw new Error(data.error ?? `Host launch failed (${res.status})`);
-      toast(`Host session started for ${software.name}`, "success");
+      setConnectHint(data.connectHint ?? null);
+      toast(
+        data.connectHint
+          ? `Host session issued — ${data.connectHint}`
+          : `Host session started for ${software.name}`,
+        "success",
+      );
     } catch (err) {
       toast(err instanceof Error ? err.message : "Host launch is unavailable", "error");
     } finally {
@@ -105,6 +117,19 @@ export function AvailabilityChecker({ software, groupId, token }: Props) {
               Available on {hosts.length} host node{hosts.length > 1 ? "s" : ""}
             </span>
           </div>
+          {connectHint && (
+            <div className="surface-recessed" style={{ padding: "10px 12px", marginBottom: 8, fontSize: "0.78rem" }}>
+              <strong>Windows RDP command</strong>
+              <div style={{ marginTop: 5, wordBreak: "break-all", fontFamily: "var(--mono)" }}>{connectHint}</div>
+              <button
+                className="button ghost"
+                style={{ marginTop: 8, padding: "5px 10px", fontSize: "0.74rem" }}
+                onClick={() => navigator.clipboard.writeText(connectHint).then(() => toast("RDP command copied", "success"))}
+              >
+                <Copy size={12} /> Copy command
+              </button>
+            </div>
+          )}
           <div style={{ display: "grid", gap: 6 }}>
             {hosts.map((h) => (
               <div key={h.memberId} style={{

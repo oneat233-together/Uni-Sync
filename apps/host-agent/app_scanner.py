@@ -77,6 +77,7 @@ class DetectedApp:
     canonical_name: str
     display_name: str
     install_location: Optional[str]
+    executable_path: Optional[str]
     version: Optional[str]
 
 
@@ -115,10 +116,12 @@ def _scan_registry_key(hive: int, path: str) -> list[DetectedApp]:
                     except FileNotFoundError:
                         version = None
 
+                    executable_path = _find_executable(install_loc, canonical)
                     detected.append(DetectedApp(
                         canonical_name=canonical,
                         display_name=display_name,
                         install_location=install_loc,
+                        executable_path=executable_path,
                         version=version,
                     ))
                     break  # one match per key is enough
@@ -126,6 +129,26 @@ def _scan_registry_key(hive: int, path: str) -> list[DetectedApp]:
             pass
 
     return detected
+
+
+def _find_executable(install_location: Optional[str], canonical_name: str) -> Optional[str]:
+    if not install_location or not os.path.isdir(install_location):
+        return None
+    candidates: list[str] = []
+    for root, dirs, files in os.walk(install_location):
+        dirs[:] = [d for d in dirs if d.lower() not in {"windows", "win32", "x64"}]
+        for name in files:
+            if name.lower().endswith(".exe"):
+                candidates.append(os.path.join(root, name))
+        if root.count(os.sep) - install_location.count(os.sep) >= 2:
+            dirs[:] = []
+    if not candidates:
+        return None
+    preferred = canonical_name.lower().split()[0]
+    for candidate in candidates:
+        if preferred in os.path.basename(candidate).lower():
+            return candidate
+    return candidates[0]
 
 
 def scan_installed_software() -> list[DetectedApp]:

@@ -369,6 +369,9 @@ model RdpSession {
   rdpPort       Int      @default(3389) @map("rdp_port")
   controlToken  String?  @map("control_token")
   tokenExpiresAt DateTime? @map("token_expires_at")
+  launchCommand String?  @map("launch_command")
+  commandStatus String   @default("none") @map("command_status")
+  commandError  String?  @map("command_error")
   status        String   @default("connecting")
   createdAt     DateTime @default(now()) @map("created_at")
 
@@ -385,6 +388,10 @@ model HostAgentReport {
   groupId          String   @map("group_id") @db.Uuid
   userId           String   @map("user_id") @db.Uuid
   installedSoftware Json    @default("[]") @map("installed_software")
+  tailscaleIp       String? @map("tailscale_ip")
+  rdpEnabled        Boolean @default(false) @map("rdp_enabled")
+  hostAgentVersion  String? @map("host_agent_version")
+  executablePaths   Json    @default("{}") @map("executable_paths")
   reportedAt       DateTime @default(now()) @map("reported_at")
   group            Group    @relation(fields: [groupId], references: [id], onDelete: Cascade)
   user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)

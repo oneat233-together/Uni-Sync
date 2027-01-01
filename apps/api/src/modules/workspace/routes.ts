@@ -5,6 +5,7 @@
 
 import fp from "fastify-plugin";
 import type { FastifyInstance } from "fastify";
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { prisma } from "../../prisma.js";
 import { pgStore, memStore, audit } from "../../shared/store.js";
@@ -470,10 +471,86 @@ async function workspacePlugin(fastify: FastifyInstance): Promise<void> {
   fastify.post("/groups/:id/rdp-session", async (request, reply) => {
     await request.jwtVerify();
     const { id } = z.object({ id: z.string() }).parse(request.params);
+    const body = z.object({
+      memberId: z.string().min(1).optional(),
+      softwareName: z.string().trim().min(1).max(120).optional(),
+    }).parse(request.body ?? {});
     const group = await getGroup(id);
     if (!group) return reply.status(404).send({ error: "Group not found" });
     if (!isGroupMember(group, request.user.sub)) return reply.status(403).send({ error: "Forbidden" });
-    return reply.status(503).send({ error: "No authenticated Host Agent is connected to this workspace" });
+    const hostUserId = group.activeHostId;
+    if (!hostUserId) return reply.status(503).send({ error: "No active host is assigned to this workspace" });
+    if (body.memberId && body.memberId !== hostUserId) {
+      return reply.status(400).send({ error: "The requested member is not the active host" });
+    }
+    if (!pgStore()) return reply.status(503).send({ error: "RDP bridge requires persistent database storage" });
+
+    const report = await pgStore()!.getHostAgentReport(id, hostUserId);
+    if (!report?.rdpEnabled || !report.tailscaleIp) {
+      return reply.status(503).send({ error: "Host Agent has not reported a Tailscale IP and RDP capability" });
+    }
+    let launchCommand: string | undefined;
+    if (body.softwareName) {
+      launchCommand = report.executablePaths[body.softwareName];
+      if (!launchCommand) {
+        const software = (group.softwareIds as Array<{ name: string; executable: string }>).find(
+          (entry) => entry.name.toLowerCase() === body.softwareName!.toLowerCase()
+        );
+        launchCommand = software?.executable || undefined;
+      }
+      if (!launchCommand) {
+        return reply.status(503).send({ error: "No executable path is configured for this software" });
+      }
+    }
+
+    const controlToken = randomUUID();
+    const session = await pgStore()!.createRdpSession({
+      groupId: id,
+      hostUserId,
+      viewerUserId: request.user.sub,
+      tailscaleIp: report.tailscaleIp,
+      controlToken,
+      launchCommand,
+    });
+    return {
+      sessionId: session.id,
+      tailscaleIp: report.tailscaleIp,
+      rdpPort: 3389,
+      connectHint: `mstsc /v:${report.tailscaleIp}:3389`,
+      controlToken,
+      expiresInSeconds: 60,
+      launchCommand,
+      launchStatus: launchCommand ? "pending" : "none",
+    };
+  });
+
+  fastify.get("/groups/:id/host-command", async (request, reply) => {
+    await request.jwtVerify();
+    const { id } = z.object({ id: z.string() }).parse(request.params);
+    const group = await getGroup(id);
+    if (!group || group.activeHostId !== request.user.sub) {
+      return reply.status(403).send({ error: "Only the active host can poll commands" });
+    }
+    if (!pgStore()) return { command: null };
+    const command = await pgStore()!.getPendingHostCommand(id, request.user.sub);
+    return { command };
+  });
+
+  fastify.post("/groups/:id/host-command-complete", async (request, reply) => {
+    await request.jwtVerify();
+    const { id } = z.object({ id: z.string() }).parse(request.params);
+    const body = z.object({
+      commandId: z.string().uuid(),
+      status: z.enum(["completed", "failed"]),
+      error: z.string().max(500).optional(),
+    }).parse(request.body);
+    const group = await getGroup(id);
+    if (!group || group.activeHostId !== request.user.sub) {
+      return reply.status(403).send({ error: "Only the active host can complete commands" });
+    }
+    if (!pgStore()) return { saved: true };
+    await pgStore()!.completeHostCommand(id, request.user.sub, body.commandId, body.status, body.error);
+    return { saved: true };
   });
 
   // ── Host-node software availability scan ──────────────────────────────────
@@ -488,6 +565,10 @@ async function workspacePlugin(fastify: FastifyInstance): Promise<void> {
         name: z.string().trim().min(1).max(120),
         version: z.string().trim().max(80).optional(),
       })).max(500),
+      tailscaleIp: z.string().trim().max(128).optional(),
+      rdpEnabled: z.boolean().optional(),
+      hostAgentVersion: z.string().trim().max(40).optional(),
+      executablePaths: z.record(z.string(), z.string()).optional(),
     }).parse(request.body);
 
     const group = await getGroup(id);
@@ -497,7 +578,12 @@ async function workspacePlugin(fastify: FastifyInstance): Promise<void> {
       return reply.status(403).send({ error: "Only the assigned active host can report software" });
     }
     if (pgStore()) {
-      await pgStore()!.saveHostAgentReport(id, request.user.sub, body.installedSoftware);
+      await pgStore()!.saveHostAgentReport(id, request.user.sub, body.installedSoftware, {
+        tailscaleIp: body.tailscaleIp,
+        rdpEnabled: body.rdpEnabled,
+        hostAgentVersion: body.hostAgentVersion,
+        executablePaths: body.executablePaths,
+      });
       return { received: body.installedSoftware.length, reportedAt: new Date().toISOString() };
     }
 
