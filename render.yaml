@@ -94,6 +94,12 @@ services:
         sync: false
       - key: AI_CONFIG_ENCRYPTION_KEY
         generateValue: true
+      - key: GUACAMOLE_URL
+        sync: false
+      - key: GUACAMOLE_ADMIN_USER
+        sync: false
+      - key: GUACAMOLE_ADMIN_PASSWORD
+        sync: false
       - key: OPENAI_MODEL
         value: gpt-4o-mini
 

@@ -8,6 +8,7 @@ import type { FastifyInstance } from "fastify";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { prisma } from "../../prisma.js";
+import { queryOne, queryAll } from "../../db.js";
 import { pgStore, memStore, audit } from "../../shared/store.js";
 import {
   createWorkspaceObjectUrl,
@@ -524,6 +525,86 @@ async function workspacePlugin(fastify: FastifyInstance): Promise<void> {
     };
   });
 
+  fastify.post("/groups/:id/guacamole-session", async (request, reply) => {
+    await request.jwtVerify();
+    const { id } = z.object({ id: z.string() }).parse(request.params);
+    const body = z.object({ softwareName: z.string().trim().min(1).max(120).optional() }).parse(request.body ?? {});
+    const group = await getGroup(id);
+    if (!group || !isGroupMember(group, request.user.sub)) return reply.status(403).send({ error: "Forbidden" });
+    const guacamoleUrl = process.env.GUACAMOLE_URL?.trim().replace(/\/+$/, "");
+    const adminUser = process.env.GUACAMOLE_ADMIN_USER?.trim();
+    const adminPassword = process.env.GUACAMOLE_ADMIN_PASSWORD?.trim();
+    if (!guacamoleUrl || !adminUser || !adminPassword) {
+      return reply.status(503).send({ error: "Guacamole browser RDP gateway is not configured" });
+    }
+    const hostUserId = group.activeHostId;
+    if (!hostUserId) return reply.status(503).send({ error: "No active host is assigned" });
+    const capability = await queryOne<{
+      tailscaleIp: string | null;
+      rdpEnabled: boolean;
+    }>(
+      `SELECT tailscale_ip AS "tailscaleIp", rdp_enabled AS "rdpEnabled"
+       FROM host_capabilities
+       WHERE group_id=$1 AND user_id=$2
+         AND ($3::text IS NULL OR lower(software_name)=lower($3))
+         AND reported_at >= now()-interval '2 minutes'
+       ORDER BY reported_at DESC LIMIT 1`,
+      [id, hostUserId, body.softwareName ?? null]
+    );
+    if (!capability?.rdpEnabled || !capability.tailscaleIp) {
+      return reply.status(503).send({ error: "Active host has not reported Tailscale RDP capability" });
+    }
+
+    try {
+      const tokenResponse = await fetch(`${guacamoleUrl}/api/tokens`, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ username: adminUser, password: adminPassword }),
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!tokenResponse.ok) throw new Error("Guacamole authentication failed");
+      const tokenData = await tokenResponse.json() as { authToken?: string };
+      if (!tokenData.authToken) throw new Error("Guacamole token response was invalid");
+
+      const connectionResponse = await fetch(
+        `${guacamoleUrl}/api/session/data/postgresql/connections?token=${encodeURIComponent(tokenData.authToken)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            parentIdentifier: "ROOT",
+            name: `UniSync ${id} ${body.softwareName ?? "RDP"}`,
+            protocol: "rdp",
+            parameters: {
+              hostname: capability.tailscaleIp,
+              port: "3389",
+              security: "nla",
+              "ignore-cert": "true",
+              username: "",
+              password: "",
+            },
+            attributes: {
+              "max-connections": "1",
+              "max-connections-per-user": "1",
+            },
+          }),
+          signal: AbortSignal.timeout(10_000),
+        }
+      );
+      if (!connectionResponse.ok) throw new Error("Guacamole connection creation failed");
+      const connection = await connectionResponse.json() as { identifier?: string };
+      if (!connection.identifier) throw new Error("Guacamole connection response was invalid");
+      return {
+        url: `${guacamoleUrl}/#/client/${encodeURIComponent(connection.identifier)}?token=${encodeURIComponent(tokenData.authToken)}`,
+        connectionIdentifier: connection.identifier,
+        expiresInSeconds: 60,
+      };
+    } catch (error) {
+      request.log.error({ err: error }, "Guacamole session creation failed");
+      return reply.status(503).send({ error: "Browser RDP gateway is unavailable" });
+    }
+  });
+
   fastify.get("/groups/:id/host-command", async (request, reply) => {
     await request.jwtVerify();
     const { id } = z.object({ id: z.string() }).parse(request.params);
@@ -551,6 +632,195 @@ async function workspacePlugin(fastify: FastifyInstance): Promise<void> {
     if (!pgStore()) return { saved: true };
     await pgStore()!.completeHostCommand(id, request.user.sub, body.commandId, body.status, body.error);
     return { saved: true };
+  });
+
+  // ── Multi-host capability registry / project host selection ───────────────
+  fastify.post("/groups/:id/host-capability", async (request, reply) => {
+    await request.jwtVerify();
+    const { id } = z.object({ id: z.string() }).parse(request.params);
+    const body = z.object({
+      softwareName: z.string().trim().min(1).max(120),
+      executablePath: z.string().trim().max(500).optional(),
+      tailscaleIp: z.string().trim().max(128).optional(),
+      rdpEnabled: z.boolean().optional(),
+      smbShareUri: z.string().trim().max(500).optional(),
+      sftpHost: z.string().trim().max(255).optional(),
+      sftpPort: z.number().int().min(1).max(65535).optional(),
+      sftpUsername: z.string().trim().max(128).optional(),
+      cloudSyncEnabled: z.boolean().optional(),
+      projectRootPath: z.string().trim().max(500).optional(),
+    }).parse(request.body);
+    const group = await getGroup(id);
+    if (!group || !isGroupMember(group, request.user.sub)) return reply.status(403).send({ error: "Forbidden" });
+    await queryOne(
+      `INSERT INTO host_capabilities (
+         id, group_id, user_id, software_name, executable_path, tailscale_ip,
+         rdp_enabled, smb_share_uri, sftp_host, sftp_port, sftp_username,
+         cloud_sync_enabled, project_root_path, reported_at
+       )
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,now())
+       ON CONFLICT (group_id,user_id,software_name) DO UPDATE SET
+         executable_path=EXCLUDED.executable_path, tailscale_ip=EXCLUDED.tailscale_ip,
+         rdp_enabled=EXCLUDED.rdp_enabled, smb_share_uri=EXCLUDED.smb_share_uri,
+         sftp_host=EXCLUDED.sftp_host, sftp_port=EXCLUDED.sftp_port,
+         sftp_username=EXCLUDED.sftp_username,
+         cloud_sync_enabled=EXCLUDED.cloud_sync_enabled,
+         project_root_path=EXCLUDED.project_root_path, reported_at=now()`,
+      [
+        randomUUID(), id, request.user.sub, body.softwareName, body.executablePath ?? null,
+        body.tailscaleIp ?? null, body.rdpEnabled ?? false, body.smbShareUri ?? null,
+        body.sftpHost ?? null, body.sftpPort ?? 22, body.sftpUsername ?? null,
+        body.cloudSyncEnabled ?? false, body.projectRootPath ?? null,
+      ]
+    );
+    return { saved: true };
+  });
+
+  fastify.post("/groups/:id/project-host", async (request, reply) => {
+    await request.jwtVerify();
+    const { id } = z.object({ id: z.string() }).parse(request.params);
+    const body = z.object({ projectRootPath: z.string().trim().min(1).max(500) }).parse(request.body);
+    const group = await getGroup(id);
+    if (!group || !isGroupMember(group, request.user.sub)) return reply.status(403).send({ error: "Forbidden" });
+    await queryOne(
+      `INSERT INTO project_hosts (group_id,host_user_id,project_root_path,updated_at)
+       VALUES ($1,$2,$3,now())
+       ON CONFLICT (group_id) DO UPDATE SET host_user_id=EXCLUDED.host_user_id,
+         project_root_path=EXCLUDED.project_root_path, updated_at=now()`,
+      [id, request.user.sub, body.projectRootPath]
+    );
+    return { saved: true };
+  });
+
+  fastify.get("/groups/:id/host-selection", async (request, reply) => {
+    await request.jwtVerify();
+    const { id } = z.object({ id: z.string() }).parse(request.params);
+    const { softwareName } = z.object({ softwareName: z.string().trim().min(1).optional() }).parse(request.query);
+    const group = await getGroup(id);
+    if (!group || !isGroupMember(group, request.user.sub)) return reply.status(403).send({ error: "Forbidden" });
+    let selected = null;
+    if (softwareName) {
+      selected = await queryOne(
+        `SELECT user_id AS "hostUserId", executable_path AS "executablePath",
+                tailscale_ip AS "tailscaleIp", rdp_enabled AS "rdpEnabled",
+                smb_share_uri AS "smbShareUri", sftp_host AS "sftpHost",
+                sftp_port AS "sftpPort", sftp_username AS "sftpUsername",
+                cloud_sync_enabled AS "cloudSyncEnabled",
+                project_root_path AS "projectRootPath"
+         FROM host_capabilities
+         WHERE group_id=$1 AND lower(software_name)=lower($2)
+           AND reported_at >= now()-interval '2 minutes'
+         ORDER BY reported_at DESC LIMIT 1`,
+        [id, softwareName]
+      );
+    }
+    if (!selected) {
+      selected = await queryOne(
+        `SELECT host_user_id AS "hostUserId", project_root_path AS "projectRootPath"
+         FROM project_hosts WHERE group_id=$1`,
+        [id]
+      );
+    }
+    return selected ?? { hostUserId: null };
+  });
+
+  fastify.post("/groups/:id/control-lease", async (request, reply) => {
+    await request.jwtVerify();
+    const { id } = z.object({ id: z.string() }).parse(request.params);
+    const body = z.object({
+      hostUserId: z.string().uuid(),
+      softwareName: z.string().trim().min(1).max(120),
+      seconds: z.number().int().min(30).max(900).default(300),
+    }).parse(request.body);
+    const group = await getGroup(id);
+    if (!group || !isGroupMember(group, request.user.sub)) return reply.status(403).send({ error: "Forbidden" });
+    const lease = await queryOne(
+      `INSERT INTO control_leases (id,group_id,host_user_id,viewer_user_id,software_name,lease_expires_at,status)
+       VALUES ($1,$2,$3,$4,$5,now()+($6::text||' seconds')::interval,'active')
+       ON CONFLICT (group_id,host_user_id,software_name)
+       WHERE status='active'
+       DO UPDATE SET viewer_user_id=EXCLUDED.viewer_user_id,
+         lease_expires_at=EXCLUDED.lease_expires_at, status='active'
+       RETURNING id, lease_expires_at AS "expiresAt"`,
+      [randomUUID(), id, body.hostUserId, request.user.sub, body.softwareName, body.seconds]
+    );
+    return lease ?? reply.status(409).send({ error: "Control is already leased by another viewer" });
+  });
+
+  fastify.post("/groups/:id/control-release", async (request, reply) => {
+    await request.jwtVerify();
+    const { id } = z.object({ id: z.string() }).parse(request.params);
+    const body = z.object({ hostUserId: z.string().uuid(), softwareName: z.string().trim().min(1) }).parse(request.body);
+    await queryOne(
+      `UPDATE control_leases SET status='released'
+       WHERE group_id=$1 AND host_user_id=$2 AND software_name=$3
+         AND viewer_user_id=$4 AND status='active'`,
+      [id, body.hostUserId, body.softwareName, request.user.sub]
+    );
+    return { released: true };
+  });
+
+  fastify.post("/groups/:id/root-sync", async (request, reply) => {
+    await request.jwtVerify();
+    const { id } = z.object({ id: z.string() }).parse(request.params);
+    const body = z.object({
+      rootPath: z.string().trim().min(1).max(500),
+      manifest: z.record(z.string(), z.string()),
+      checksum: z.string().regex(/^[a-f0-9]{64}$/i),
+    }).parse(request.body);
+    const group = await getGroup(id);
+    if (!group || !isGroupMember(group, request.user.sub)) return reply.status(403).send({ error: "Forbidden" });
+    await queryOne(
+      `INSERT INTO root_sync_manifests (id,group_id,host_user_id,root_path,manifest_json,checksum,updated_at)
+       VALUES ($1,$2,$3,$4,$5::jsonb,$6,now())
+       ON CONFLICT (group_id,host_user_id,root_path) DO UPDATE SET
+         manifest_json=EXCLUDED.manifest_json, checksum=EXCLUDED.checksum, updated_at=now()`,
+      [randomUUID(), id, request.user.sub, body.rootPath, JSON.stringify(body.manifest), body.checksum]
+    );
+    return { saved: true };
+  });
+
+  fastify.get("/groups/:id/root-sync", async (request, reply) => {
+    await request.jwtVerify();
+    const { id } = z.object({ id: z.string() }).parse(request.params);
+    const group = await getGroup(id);
+    if (!group || !isGroupMember(group, request.user.sub)) return reply.status(403).send({ error: "Forbidden" });
+    return queryAll(
+      `SELECT host_user_id AS "hostUserId", root_path AS "rootPath",
+              manifest_json AS manifest, checksum, updated_at AS "updatedAt"
+       FROM root_sync_manifests WHERE group_id=$1 ORDER BY updated_at DESC`,
+      [id]
+    );
+  });
+
+  fastify.post("/groups/:id/file-lock", async (request, reply) => {
+    await request.jwtVerify();
+    const { id } = z.object({ id: z.string() }).parse(request.params);
+    const body = z.object({ path: z.string().trim().min(1).max(1000), seconds: z.number().int().min(30).max(1800).default(300) }).parse(request.body);
+    const group = await getGroup(id);
+    if (!group || !isGroupMember(group, request.user.sub)) return reply.status(403).send({ error: "Forbidden" });
+    const lock = await queryOne(
+      `INSERT INTO project_file_locks (group_id,path,user_id,expires_at)
+       VALUES ($1,$2,$3,now()+($4::text||' seconds')::interval)
+       ON CONFLICT (group_id,path) DO UPDATE SET
+         user_id=EXCLUDED.user_id, expires_at=EXCLUDED.expires_at
+       WHERE project_file_locks.expires_at <= now() OR project_file_locks.user_id=EXCLUDED.user_id
+       RETURNING user_id AS "userId", expires_at AS "expiresAt"`,
+      [id, body.path, request.user.sub, body.seconds]
+    );
+    if (!lock) return reply.status(409).send({ error: "File is locked by another member" });
+    return lock;
+  });
+
+  fastify.delete("/groups/:id/file-lock", async (request, reply) => {
+    await request.jwtVerify();
+    const { id } = z.object({ id: z.string() }).parse(request.params);
+    const body = z.object({ path: z.string().trim().min(1).max(1000) }).parse(request.body);
+    await queryOne(
+      `DELETE FROM project_file_locks WHERE group_id=$1 AND path=$2 AND user_id=$3`,
+      [id, body.path, request.user.sub]
+    );
+    return { released: true };
   });
 
   // ── Host-node software availability scan ──────────────────────────────────

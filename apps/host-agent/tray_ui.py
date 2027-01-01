@@ -36,6 +36,11 @@ PROJECT_ROOT = Path(os.environ.get("UNISYNC_PROJECT_ROOT", Path.home() / "UniSyn
 TAILSCALE_IP = os.environ.get("UNISYNC_TAILSCALE_IP", "")
 RDP_ENABLED = os.environ.get("UNISYNC_RDP_ENABLED", "false").lower() == "true"
 HOST_AGENT_VERSION = os.environ.get("UNISYNC_HOST_AGENT_VERSION", "1.0.0")
+SMB_SHARE_URI = os.environ.get("UNISYNC_SMB_SHARE_URI", "")
+SFTP_HOST = os.environ.get("UNISYNC_SFTP_HOST", "")
+SFTP_PORT = int(os.environ.get("UNISYNC_SFTP_PORT", "22"))
+SFTP_USERNAME = os.environ.get("UNISYNC_SFTP_USERNAME", "")
+CLOUD_SYNC_ENABLED = os.environ.get("UNISYNC_CLOUD_SYNC_ENABLED", "false").lower() == "true"
 
 
 # ── Tray icon drawing ─────────────────────────────────────────────────────────
@@ -60,12 +65,13 @@ def _report_host_software(group_id: str) -> None:
     """Report this assigned host's installed software to the API."""
     from app_scanner import scan_installed_software
 
+    detected = scan_installed_software()
     software = [
         {
             "name": app.canonical_name,
             **({"version": app.version} if app.version else {}),
         }
-        for app in scan_installed_software()
+        for app in detected
     ]
     executable_paths = {
         app.canonical_name: app.executable_path
@@ -87,6 +93,34 @@ def _report_host_software(group_id: str) -> None:
         timeout=30,
     )
     response.raise_for_status()
+
+    for app in detected:
+        capability = {
+            "softwareName": app.canonical_name,
+            "tailscaleIp": TAILSCALE_IP,
+            "rdpEnabled": RDP_ENABLED,
+            "smbShareUri": SMB_SHARE_URI,
+            "sftpHost": SFTP_HOST,
+            "sftpPort": SFTP_PORT,
+            "sftpUsername": SFTP_USERNAME,
+            "cloudSyncEnabled": CLOUD_SYNC_ENABLED,
+            "projectRootPath": str(PROJECT_ROOT),
+        }
+        if app.executable_path:
+            capability["executablePath"] = app.executable_path
+        requests.post(
+            f"{API_BASE}/groups/{group_id}/host-capability",
+            json=capability,
+            headers=_headers(),
+            timeout=30,
+        ).raise_for_status()
+
+    requests.post(
+        f"{API_BASE}/groups/{group_id}/project-host",
+        json={"projectRootPath": str(PROJECT_ROOT)},
+        headers=_headers(),
+        timeout=30,
+    ).raise_for_status()
 
 
 def _launch_command(command: str) -> None:

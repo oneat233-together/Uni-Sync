@@ -193,6 +193,14 @@ model User {
   lecturerProfile LecturerProfile?
   rideLocations   RideLocation[]
   hostReports     HostAgentReport[]
+  hostCapabilities HostCapability[]
+  projectHosts    ProjectHost[]
+  targetCommands  HostCommand[] @relation("CommandTarget")
+  viewerCommands  HostCommand[] @relation("CommandViewer")
+  hostControlLeases ControlLease[] @relation("ControlHost")
+  viewerControlLeases ControlLease[] @relation("ControlViewer")
+  rootManifests   RootSyncManifest[]
+  fileLocks       ProjectFileLock[]
 
   @@map("users")
 }
@@ -282,6 +290,12 @@ model Group {
   members     GroupMember[]
   files       GroupFile[]
   hostReports   HostAgentReport[]
+  hostCapabilities HostCapability[]
+  projectHosts ProjectHost[]
+  commands HostCommand[]
+  controlLeases ControlLease[]
+  rootManifests RootSyncManifest[]
+  fileLocks ProjectFileLock[]
   transfers   HostTransfer[]
   rdpSessions RdpSession[]
   contributions Contribution[]
@@ -399,6 +413,112 @@ model HostAgentReport {
   @@unique([groupId, userId])
   @@index([groupId, reportedAt])
   @@map("host_agent_reports")
+}
+
+model HostCapability {
+  id             String   @id @default(uuid()) @db.Uuid
+  groupId        String   @map("group_id") @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  softwareName   String   @map("software_name")
+  executablePath String?  @map("executable_path")
+  tailscaleIp    String?  @map("tailscale_ip")
+  rdpEnabled     Boolean  @default(false) @map("rdp_enabled")
+  smbShareUri    String?  @map("smb_share_uri")
+  sftpHost       String?  @map("sftp_host")
+  sftpPort       Int      @default(22) @map("sftp_port")
+  sftpUsername   String?  @map("sftp_username")
+  cloudSyncEnabled Boolean @default(false) @map("cloud_sync_enabled")
+  projectRootPath String?  @map("project_root_path")
+  reportedAt     DateTime @default(now()) @map("reported_at")
+
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, userId, softwareName])
+  @@index([groupId, softwareName, reportedAt])
+  @@map("host_capabilities")
+}
+
+model ProjectHost {
+  groupId        String   @id @map("group_id") @db.Uuid
+  hostUserId     String   @map("host_user_id") @db.Uuid
+  projectRootPath String  @map("project_root_path")
+  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at")
+
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  host  User  @relation(fields: [hostUserId], references: [id])
+
+  @@map("project_hosts")
+}
+
+model HostCommand {
+  id            String   @id @default(uuid()) @db.Uuid
+  groupId       String   @map("group_id") @db.Uuid
+  targetHostId  String   @map("target_host_id") @db.Uuid
+  viewerUserId  String   @map("viewer_user_id") @db.Uuid
+  commandType   String   @map("command_type")
+  softwareName  String?  @map("software_name")
+  command       String
+  projectRootPath String? @map("project_root_path")
+  status        String   @default("pending")
+  error         String?
+  createdAt     DateTime @default(now()) @map("created_at")
+  completedAt   DateTime? @map("completed_at")
+
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  targetHost User @relation("CommandTarget", fields: [targetHostId], references: [id])
+  viewer User @relation("CommandViewer", fields: [viewerUserId], references: [id])
+
+  @@index([groupId, targetHostId, status, createdAt])
+  @@map("host_commands")
+}
+
+model ControlLease {
+  id            String   @id @default(uuid()) @db.Uuid
+  groupId       String   @map("group_id") @db.Uuid
+  hostUserId    String   @map("host_user_id") @db.Uuid
+  viewerUserId  String   @map("viewer_user_id") @db.Uuid
+  softwareName  String   @map("software_name")
+  leaseExpiresAt DateTime @map("lease_expires_at")
+  status        String   @default("active")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  host  User @relation("ControlHost", fields: [hostUserId], references: [id])
+  viewer User @relation("ControlViewer", fields: [viewerUserId], references: [id])
+
+  @@index([groupId, hostUserId, softwareName, status, leaseExpiresAt])
+  @@map("control_leases")
+}
+
+model RootSyncManifest {
+  id            String   @id @default(uuid()) @db.Uuid
+  groupId       String   @map("group_id") @db.Uuid
+  hostUserId    String   @map("host_user_id") @db.Uuid
+  rootPath      String   @map("root_path")
+  manifestJson  Json     @map("manifest_json")
+  checksum      String
+  updatedAt     DateTime @default(now()) @updatedAt @map("updated_at")
+
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  host  User  @relation(fields: [hostUserId], references: [id])
+
+  @@unique([groupId, hostUserId, rootPath])
+  @@map("root_sync_manifests")
+}
+
+model ProjectFileLock {
+  groupId       String   @map("group_id") @db.Uuid
+  path          String
+  userId        String   @map("user_id") @db.Uuid
+  expiresAt     DateTime @map("expires_at")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id])
+
+  @@id([groupId, path])
+  @@map("project_file_locks")
 }
 
 // ── System B — Treasury ───────────────────────────────────────────────────────
