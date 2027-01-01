@@ -751,7 +751,7 @@ export class PgStore {
        )
        VALUES (
          $1, $2, $3, $4, $5, $6, now() + interval '60 seconds',
-         $7, CASE WHEN $7 IS NULL THEN 'none' ELSE 'pending' END, 'connecting'
+         $7::text, CASE WHEN $7::text IS NULL THEN 'none' ELSE 'pending' END, 'connecting'
        )
        RETURNING id, token_expires_at AS "expiresAt"`,
       [

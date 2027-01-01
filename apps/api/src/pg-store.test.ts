@@ -37,4 +37,21 @@ describe("PgStore host-agent reports", () => {
       JSON.stringify([{ name: "VS Code" }]),
     ]);
   });
+
+  it("types a missing launch command when creating an RDP session", async () => {
+    const store = new PgStore();
+    queryOne.mockResolvedValue({ id: "session-id", expiresAt: "2027-01-01T00:01:00.000Z" });
+
+    await store.createRdpSession({
+      groupId: "group-id",
+      hostUserId: "host-id",
+      viewerUserId: "viewer-id",
+      tailscaleIp: "100.116.162.53",
+      controlToken: "control-token",
+    });
+
+    const [sql, params] = queryOne.mock.calls[0] as [string, unknown[]];
+    expect(sql).toContain("$7::text");
+    expect(params[6]).toBeNull();
+  });
 });
