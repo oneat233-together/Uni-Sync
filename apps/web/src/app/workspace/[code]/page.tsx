@@ -538,7 +538,7 @@ export default function WorkspacePage({ params }: { params: Promise<{ code: stri
             <p className="muted" style={{ fontSize: "0.74rem", margin: "0 0 12px" }}>
               {process.env.NEXT_PUBLIC_TAILSCALE_NET
                 ? `Tailscale network: ${process.env.NEXT_PUBLIC_TAILSCALE_NET}`
-                : "Tailscale network not configured — set NEXT_PUBLIC_TAILSCALE_NET after joining the tailnet."}
+                : "Viewers need Tailscale access to this host's private network and a Windows account to connect."}
             </p>
             <button
               className="button secondary"
