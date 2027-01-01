@@ -150,16 +150,20 @@ export default function WorkspacePage({ params }: { params: Promise<{ code: stri
       .then((r) => (r.ok ? (r.json() as Promise<Group>) : null))
       .then(async (g) => {
         if (!g) return;
-        setGroup(g);
+        setGroup({
+          ...g,
+          memberIds: Array.isArray(g.memberIds) ? g.memberIds : [],
+          softwareIds: Array.isArray(g.softwareIds) ? g.softwareIds : [],
+        });
         sessionStorage.setItem(`group_id_${code}`, g.id);
         sessionStorage.setItem("active_group_id", g.id);
         const [auditRows, fileRows] = await Promise.all([
-          getAudit(g.id, token),
-          getWorkspaceFiles(g.id, token),
+          getAudit(g.id, token).catch(() => []),
+          getWorkspaceFiles(g.id, token).catch(() => []),
         ]);
-        setActivities(auditRows);
-        setFiles(fileRows);
-        setActiveFile(fileRows[0] ?? null);
+        setActivities(Array.isArray(auditRows) ? auditRows : []);
+        setFiles(Array.isArray(fileRows) ? fileRows : []);
+        setActiveFile(Array.isArray(fileRows) && fileRows.length ? fileRows[0] : null);
       })
       .catch((err) => toast((err as Error).message, "error"))
       .finally(() => setLoading(false));
@@ -405,7 +409,7 @@ export default function WorkspacePage({ params }: { params: Promise<{ code: stri
               <div>
                 <h3 style={{ margin: 0 }}>Members</h3>
                 <span className="muted" style={{ fontSize: "0.8rem" }}>
-                  {group?.memberIds.length ?? 1} in group · equal read/write access
+                  {group?.memberIds?.length ?? 1} in group · equal read/write access
                 </span>
               </div>
               <span className="pill"><Users size={13} /> read_write_edit</span>
@@ -591,7 +595,7 @@ export default function WorkspacePage({ params }: { params: Promise<{ code: stri
           <article className="card">
             <h3 style={{ margin: "0 0 12px" }}>Software stack</h3>
             <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
-              {(group?.softwareIds.length
+              {(group?.softwareIds?.length
                 ? group.softwareIds.map((sw) => typeof sw === "string" ? sw : sw.name)
                 : ["Microsoft Word", "VS Code", "Draw.io"]).slice(0, 10).map((sw) => (
                 <span

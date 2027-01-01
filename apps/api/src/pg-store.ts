@@ -578,7 +578,8 @@ export class PgStore {
               f.name AS faculty,
               d.name AS department,
               p.name AS program,
-              ARRAY(SELECT user_id FROM group_members WHERE group_id = g.id) AS "memberIds"
+              ARRAY(SELECT user_id FROM group_members WHERE group_id = g.id) AS "memberIds",
+              g.software_ids AS "softwareIds"
        FROM groups g
        JOIN institutions i ON i.id = g.institution_id
        JOIN programs p ON p.id = g.program_id

@@ -1074,7 +1074,7 @@ async function workspacePlugin(fastify: FastifyInstance): Promise<void> {
       : [...memStore()!.activities.values()]
           .filter((a) => a.groupId === groupId)
           .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-    if (!activities.length) return reply.status(404).send({ error: "No audit trail found" });
+    if (!activities.length) return [];
     return activities;
   });
 
