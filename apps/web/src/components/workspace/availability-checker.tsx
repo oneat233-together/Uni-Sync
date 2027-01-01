@@ -94,6 +94,29 @@ export function AvailabilityChecker({ software, groupId, token }: Props) {
     }
   };
 
+  const openBrowserRdp = async (memberId: string) => {
+    setLaunchingMember(memberId);
+    try {
+      const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
+      const res = await fetch(`${API}/groups/${groupId}/guacamole-session`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ softwareName: software.name }),
+      });
+      const data = await res.json() as { url?: string; error?: string };
+      if (!res.ok || !data.url) throw new Error(data.error ?? "Browser RDP is unavailable");
+      window.open(data.url, "_blank", "noopener,noreferrer");
+      toast("Browser RDP session opened", "success");
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Browser RDP is unavailable", "error");
+    } finally {
+      setLaunchingMember(null);
+    }
+  };
+
   const hosts = results?.filter((r) => r.installed) ?? [];
   const noHost = results !== null && hosts.length === 0;
 
@@ -149,6 +172,14 @@ export function AvailabilityChecker({ software, groupId, token }: Props) {
                   disabled={launchingMember !== null}
                 >
                   {launchingMember === h.memberId ? "Connecting…" : "Launch via host"}
+                </button>
+                <button
+                  className="button secondary"
+                  style={{ padding: "5px 11px", fontSize: "0.76rem" }}
+                  onClick={() => openBrowserRdp(h.memberId)}
+                  disabled={launchingMember !== null}
+                >
+                  Open browser RDP
                 </button>
               </div>
             ))}

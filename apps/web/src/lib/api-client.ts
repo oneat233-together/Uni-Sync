@@ -112,6 +112,32 @@ export const assignActiveHost = (groupId: string, hostUserId: string, token: str
     { method: "POST", body: { hostUserId }, token }
   );
 
+export const openBrowserRdp = (groupId: string, softwareName: string | undefined, token: string) =>
+  apiRequest<{ url: string; connectionIdentifier: string; expiresInSeconds: number }>(
+    `/groups/${groupId}/guacamole-session`,
+    { method: "POST", body: softwareName ? { softwareName } : {}, token }
+  );
+
+export const getHostSelection = (
+  groupId: string,
+  softwareName: string | undefined,
+  token: string
+) => apiRequest<{
+  hostUserId: string | null;
+  executablePath?: string;
+  tailscaleIp?: string;
+  rdpEnabled?: boolean;
+  smbShareUri?: string;
+  sftpHost?: string;
+  sftpPort?: number;
+  sftpUsername?: string;
+  cloudSyncEnabled?: boolean;
+  projectRootPath?: string;
+}>(
+  `/groups/${groupId}/host-selection${softwareName ? `?softwareName=${encodeURIComponent(softwareName)}` : ""}`,
+  { token }
+);
+
 export interface WorkspaceFile {
   id: string;
   groupId: string;
