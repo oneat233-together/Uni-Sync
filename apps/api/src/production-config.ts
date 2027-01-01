@@ -44,11 +44,6 @@ export function missingApiProductionConfig(env: Environment = process.env): stri
   if (!isHttpsUrl(env.SUPABASE_URL)) missing.push("SUPABASE_URL");
   if (!env.SUPABASE_SERVICE_ROLE_KEY?.trim()) missing.push("SUPABASE_SERVICE_ROLE_KEY");
   if (!env.ARKESEL_API_KEY?.trim()) missing.push("ARKESEL_API_KEY");
-  if (env.GUACAMOLE_URL && !isHttpsUrl(env.GUACAMOLE_URL)) missing.push("GUACAMOLE_URL");
-  if (env.GUACAMOLE_URL && !env.GUACAMOLE_ADMIN_USER?.trim()) missing.push("GUACAMOLE_ADMIN_USER");
-  if (env.GUACAMOLE_URL && !env.GUACAMOLE_ADMIN_PASSWORD?.trim()) missing.push("GUACAMOLE_ADMIN_PASSWORD");
-  if (env.GUACAMOLE_URL && !env.GUACAMOLE_RDP_USERNAME?.trim()) missing.push("GUACAMOLE_RDP_USERNAME");
-  if (env.GUACAMOLE_URL && !env.GUACAMOLE_RDP_PASSWORD?.trim()) missing.push("GUACAMOLE_RDP_PASSWORD");
   if (!env.GOOGLE_CLIENT_ID?.trim()) missing.push("GOOGLE_CLIENT_ID");
   if (!env.GOOGLE_CLIENT_SECRET?.trim()) missing.push("GOOGLE_CLIENT_SECRET");
   if (!env.GOOGLE_REFRESH_TOKEN?.trim()) missing.push("GOOGLE_REFRESH_TOKEN");

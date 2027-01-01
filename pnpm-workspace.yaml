@@ -3,10 +3,14 @@ packages:
   - "apps/api"
   - "services/core"
 
+overrides:
+  deepmerge-ts: 8.0.0
+  effect: 3.22.1
+  postcss: 8.5.35
+
 allowBuilds:
   "@prisma/client": true
   "@prisma/engines": true
-  bcrypt: true
   esbuild: true
   leveldown: true
   prisma: true

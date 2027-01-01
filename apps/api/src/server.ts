@@ -312,13 +312,7 @@ app.get("/integrations/status", async () => {
       process.env.GMAIL_FROM
     ),
     payments: https(process.env.CORE_PAYMENTS_URL),
-    guacamole: Boolean(
-      https(process.env.GUACAMOLE_URL) &&
-      process.env.GUACAMOLE_ADMIN_USER &&
-      process.env.GUACAMOLE_ADMIN_PASSWORD &&
-      process.env.GUACAMOLE_RDP_USERNAME &&
-      process.env.GUACAMOLE_RDP_PASSWORD
-    ),
+    guacamole: false,
   };
 });
 

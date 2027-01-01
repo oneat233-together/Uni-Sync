@@ -608,116 +608,11 @@ async function workspacePlugin(fastify: FastifyInstance): Promise<void> {
   fastify.post("/groups/:id/guacamole-session", async (request, reply) => {
     await request.jwtVerify();
     const { id } = z.object({ id: z.string() }).parse(request.params);
-    const body = z.object({ softwareName: z.string().trim().min(1).max(120).optional() }).parse(request.body ?? {});
     const group = await getGroup(id);
     if (!group || !isGroupMember(group, request.user.sub)) return reply.status(403).send({ error: "Forbidden" });
-    const guacamoleUrl = process.env.GUACAMOLE_URL?.trim().replace(/\/+$/, "");
-    const adminUser = process.env.GUACAMOLE_ADMIN_USER?.trim();
-    const adminPassword = process.env.GUACAMOLE_ADMIN_PASSWORD?.trim();
-    if (!guacamoleUrl || !adminUser || !adminPassword) {
-      return reply.status(503).send({ error: "Guacamole browser RDP gateway is not configured" });
-    }
-    let hostUserId = group.activeHostId;
-    if (body.softwareName) {
-      const selected = await queryOne<{ hostUserId: string }>(
-        `SELECT user_id AS "hostUserId" FROM host_capabilities
-         WHERE group_id=$1 AND lower(software_name)=lower($2)
-           AND reported_at >= now()-interval '2 minutes'
-         ORDER BY reported_at DESC LIMIT 1`,
-        [id, body.softwareName]
-      );
-      hostUserId = selected?.hostUserId ?? hostUserId;
-    }
-    if (!hostUserId) return reply.status(503).send({ error: "No active or software host is available" });
-    const capability = await queryOne<{
-      tailscaleIp: string | null;
-      rdpEnabled: boolean;
-    }>(
-      `SELECT tailscale_ip AS "tailscaleIp", rdp_enabled AS "rdpEnabled"
-       FROM host_capabilities
-       WHERE group_id=$1 AND user_id=$2
-         AND ($3::text IS NULL OR lower(software_name)=lower($3))
-         AND reported_at >= now()-interval '2 minutes'
-       ORDER BY reported_at DESC LIMIT 1`,
-      [id, hostUserId, body.softwareName ?? null]
-    );
-    if (!capability?.rdpEnabled || !capability.tailscaleIp) {
-      return reply.status(503).send({ error: "Active host has not reported Tailscale RDP capability" });
-    }
-
-    try {
-      const tokenResponse = await fetch(`${guacamoleUrl}/api/tokens`, {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({ username: adminUser, password: adminPassword }),
-        signal: AbortSignal.timeout(10_000),
-      });
-      if (!tokenResponse.ok) throw new Error("Guacamole authentication failed");
-      const tokenData = await tokenResponse.json() as { authToken?: string };
-      if (!tokenData.authToken) throw new Error("Guacamole token response was invalid");
-
-      const connectionResponse = await fetch(
-        `${guacamoleUrl}/api/session/data/postgresql/connections?token=${encodeURIComponent(tokenData.authToken)}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            parentIdentifier: "ROOT",
-            name: `UniSync ${id} ${body.softwareName ?? "RDP"}`,
-            protocol: "rdp",
-            parameters: {
-              hostname: capability.tailscaleIp,
-              port: "3389",
-              security: "nla",
-              "ignore-cert": "true",
-              username: process.env.GUACAMOLE_RDP_USERNAME ?? "",
-              password: process.env.GUACAMOLE_RDP_PASSWORD ?? "",
-            },
-            attributes: {
-              "max-connections": "1",
-              "max-connections-per-user": "1",
-            },
-          }),
-          signal: AbortSignal.timeout(10_000),
-        }
-      );
-      if (!connectionResponse.ok) throw new Error("Guacamole connection creation failed");
-      const connection = await connectionResponse.json() as { identifier?: string };
-      if (!connection.identifier) throw new Error("Guacamole connection response was invalid");
-      if (body.softwareName) {
-        const executable = await queryOne<{ executablePath: string | null }>(
-          `SELECT executable_path AS "executablePath"
-           FROM host_capabilities
-           WHERE group_id=$1 AND user_id=$2 AND lower(software_name)=lower($3)
-           ORDER BY reported_at DESC LIMIT 1`,
-          [id, hostUserId, body.softwareName]
-        );
-        if (executable?.executablePath) {
-          await queryOne(
-            `INSERT INTO host_commands (
-               id, group_id, target_host_id, viewer_user_id, command_type,
-               software_name, command, project_root_path, status
-             ) VALUES ($1,$2,$3,$4,'launch',$5,$6,NULL,'pending')`,
-            [
-              randomUUID(),
-              id,
-              hostUserId,
-              request.user.sub,
-              body.softwareName,
-              executable.executablePath,
-            ]
-          );
-        }
-      }
-      return {
-        url: `${guacamoleUrl}/#/client/${encodeURIComponent(connection.identifier)}?token=${encodeURIComponent(tokenData.authToken)}`,
-        connectionIdentifier: connection.identifier,
-        expiresInSeconds: 60,
-      };
-    } catch (error) {
-      request.log.error({ err: error }, "Guacamole session creation failed");
-      return reply.status(503).send({ error: "Browser RDP gateway is unavailable" });
-    }
+    return reply.status(503).send({
+      error: "Browser RDP is disabled until Guacamole can issue viewer-scoped sessions",
+    });
   });
 
   fastify.get("/groups/:id/host-command", async (request, reply) => {

@@ -27,11 +27,11 @@ apps/
             src/prisma.ts + prisma/schema.prisma — Supabase/Postgres layer
             prisma/seed.ts — real software registry + demo rows
 services/
-  core/     Stage-1 shared core: auth (HS256 JWT + bcrypt), typed event bus,
+  core/     Stage-1 shared core: auth (HS256 JWT + scrypt), typed event bus,
             Paystack/Hubtel/MTN MoMo wrapper, mime guard
 modules/    Per-system extraction done-gates
-apps/host-agent/  Windows tray agent: scanner, chunked SHA-256 delta sync,
-            WebRTC streamer; transfer/RDP bridge remains incomplete
+apps/host-agent/  Windows tray agent: software inventory, Tailscale/RDP
+          capability reporting, command polling, and WebRTC streamer
 ```
 
 Boundary law: modules import only `shared/store`, their own services, and root-registered plugins — never each other's internals.
@@ -80,7 +80,29 @@ No `.env` files or templates are tracked. `.gitignore` excludes `.env` and `.env
 
 ## Production readiness status
 
-The Render Blueprint is deployment scaffolding, not a production sign-off. Workspace is still the current extraction stage and its done-gate is incomplete; Treasury, Radar, Commute, and Core integration gates also need their documented end-to-end checks. In particular, seat-lock escrow currently returns 503, and the authenticated Host Agent transfer/RDP and ONLYOFFICE save integrations are not implemented. Do not process real payments or rely on these unfinished flows for production until those gates pass.
+The Render Blueprint is deployment scaffolding, not a production sign-off. Workspace is still the current extraction stage and its done-gate is incomplete; Treasury, Radar, Commute, and Core integration gates also need their documented end-to-end checks. In particular, seat-lock escrow currently returns 503, authenticated Host Agent transfer and ONLYOFFICE save integrations are not implemented, and browser RDP still needs the separately hosted Guacamole gateway described below. Do not process real payments or rely on these unfinished flows for production until those gates pass.
+
+### Host remote-access prerequisites
+
+- Native Windows RDP is available through the reported Tailscale address. Each viewer must join the authorized tailnet and use a Windows account permitted to sign in over Remote Desktop. Do not send Windows passwords through UniSync chat.
+- Restrict the Windows Remote Desktop inbound firewall rules to the Tailscale IPv4 range (`100.64.0.0/10`) and IPv6 range (`fd7a:115c:a1e0::/48`) before production use. In an elevated PowerShell window, run:
+  ```powershell
+  $tailnetRanges = @("100.64.0.0/10", "fd7a:115c:a1e0::/48")
+  Get-NetFirewallRule -DisplayGroup "Remote Desktop" -Enabled True -Direction Inbound -Action Allow |
+    Set-NetFirewallRule -RemoteAddress $tailnetRanges
+  ```
+  The Host Agent reports addresses and capabilities; it does not manage tailnet membership or Windows accounts.
+- A host reports only software actually detected on that machine. ETAP is not installed on the configured host; add it only using an authorized installer and valid license, then let the Host Agent refresh its inventory.
+- Browser RDP is intentionally disabled until the Guacamole integration can issue a viewer-scoped session. The previous flow would have exposed a Guacamole administrator token to workspace members. Do not configure Guacamole credentials in Render for this flow. A future gateway still needs an HTTPS endpoint reachable by the API and Tailscale reachability to the host; the current Compose file is loopback-only local setup, not a public production gateway.
+- To start the local Guacamole Compose stack, generate the version-matched PostgreSQL schema first:
+  ```powershell
+  docker run --rm guacamole/guacamole:1.6.0 /opt/guacamole/bin/initdb.sh --postgresql > guacamole-initdb.sql
+  $env:GUACAMOLE_DB_PASSWORD = "<use-a-local-secret>"
+  docker compose -f docker-compose.guacamole.yml up -d
+  ```
+  The database schema scripts create the default `guacadmin` account. Change its default password before exposing Guacamole or configuring the API.
+
+Native RDP and the Host Agent do not by themselves provide remote desktop access to users who have not joined the tailnet. The Guacamole gateway with viewer-scoped authorization, group-member tailnet enrollment, and licensed ETAP installation remain external setup requirements.
 
 ## Tests
 

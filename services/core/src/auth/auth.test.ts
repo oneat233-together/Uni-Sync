@@ -146,7 +146,7 @@ describe("password hashing", () => {
     expect(await comparePassword("wrong-password", hash)).toBe(false);
   });
 
-  it("produces a different hash each call (bcrypt salting)", async () => {
+  it("produces a different salted hash each call", async () => {
     const plain = "same-password";
     const h1 = await hashPassword(plain);
     const h2 = await hashPassword(plain);

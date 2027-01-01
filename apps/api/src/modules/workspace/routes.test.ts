@@ -151,6 +151,29 @@ describe("workspace group authorization", () => {
     }));
   });
 
+  it("fails closed for browser RDP instead of exposing Guacamole administrator credentials", async () => {
+    const created = await createGroup();
+    const group = created.json() as { id: string };
+    vi.stubEnv("GUACAMOLE_URL", "https://guacamole.example.test");
+    vi.stubEnv("GUACAMOLE_ADMIN_USER", "admin");
+    vi.stubEnv("GUACAMOLE_ADMIN_PASSWORD", "admin-password");
+    vi.stubEnv("GUACAMOLE_RDP_USERNAME", "rdp-user");
+    vi.stubEnv("GUACAMOLE_RDP_PASSWORD", "rdp-password");
+
+    const response = await app.inject({
+      method: "POST",
+      url: `/groups/${group.id}/guacamole-session`,
+      headers: { authorization: `Bearer ${ownerToken}` },
+      payload: {},
+    });
+
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toEqual({
+      error: "Browser RDP is disabled until Guacamole can issue viewer-scoped sessions",
+    });
+    expect(response.body).not.toContain("admin-password");
+  });
+
   it("stores, lists, and serves uploaded workspace files only to group members", async () => {
     const created = await createGroup();
     const group = created.json() as { id: string };
