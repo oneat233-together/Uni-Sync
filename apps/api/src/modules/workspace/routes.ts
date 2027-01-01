@@ -879,6 +879,16 @@ async function workspacePlugin(fastify: FastifyInstance): Promise<void> {
         [id]
       );
     }
+    if (!softwareName && group.activeHostId && pgStore()) {
+      const report = await pgStore()!.getHostAgentReport(id, group.activeHostId);
+      if (report) {
+        selected = {
+          ...(selected ?? {}),
+          hostUserId: group.activeHostId,
+          ...report,
+        };
+      }
+    }
     return selected ?? { hostUserId: null };
   });
 
