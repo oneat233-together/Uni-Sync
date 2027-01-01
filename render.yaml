@@ -121,6 +121,6 @@ services:
       - key: NODE_ENV
         value: production
       - key: NEXT_PUBLIC_API_URL
-        value: https://unisync-oneat233-api.onrender.com
+        value: https://uni-sync-lkuf.onrender.com
       - key: NEXT_PUBLIC_CORE_URL
         value: https://unisync-oneat233-core.onrender.com

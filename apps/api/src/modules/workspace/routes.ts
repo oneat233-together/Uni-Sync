@@ -149,6 +149,21 @@ async function workspacePlugin(fastify: FastifyInstance): Promise<void> {
     const db = prisma();
     if (db) {
       const rows = await (db as DBClient).software.findMany({ orderBy: [{ tier: "asc" }, { name: "asc" }] });
+      if (rows.length === 0) {
+        return {
+          universal: [
+            { name: "Microsoft Word", executionMode: "browser_office", providerUrl: "https://www.microsoft.com/microsoft-365/word", fallbackName: "ONLYOFFICE Docs", fallbackUrl: "https://onlyoffice.com" },
+            { name: "Microsoft PowerPoint", executionMode: "browser_office", providerUrl: "https://www.microsoft.com/microsoft-365/powerpoint", fallbackName: "Google Slides", fallbackUrl: "https://slides.google.com" },
+            { name: "Microsoft Excel", executionMode: "browser_office", providerUrl: "https://www.microsoft.com/microsoft-365/excel", fallbackName: "Google Sheets", fallbackUrl: "https://sheets.google.com" },
+            { name: "Google Docs", executionMode: "doc_collab", providerUrl: "https://docs.google.com", fallbackName: null, fallbackUrl: null },
+            { name: "Draw.io", executionMode: "doc_collab", providerUrl: "https://app.diagrams.net", fallbackName: null, fallbackUrl: null },
+            { name: "Canva", executionMode: "doc_collab", providerUrl: "https://www.canva.com", fallbackName: null, fallbackUrl: null },
+            { name: "Zotero", executionMode: "doc_collab", providerUrl: "https://www.zotero.org", fallbackName: "Mendeley", fallbackUrl: "https://www.mendeley.com" },
+            { name: "PDF Merger & Compressor", executionMode: "doc_collab", providerUrl: "https://tools.pdf24.org", fallbackName: null, fallbackUrl: null },
+          ],
+          faculties: {},
+        };
+      }
       const universal = rows
         .filter((s) => s.tier === 0)
         .map((s) => ({

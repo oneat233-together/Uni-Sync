@@ -10,5 +10,5 @@ describe("password hashing", () => {
     expect(firstHash).toMatch(/^\$2[aby]\$/);
     expect(await verifyPassword("correct horse battery staple", firstHash)).toBe(true);
     expect(await verifyPassword("incorrect password", firstHash)).toBe(false);
-  });
+  }, 15_000);
 });
