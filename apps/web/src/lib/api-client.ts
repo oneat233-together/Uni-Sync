@@ -340,14 +340,15 @@ export interface RegistrySoftware {
 export interface Group {
   id: string; code: string; name: string;
   institution: string; faculty: string; department: string; program: string;
-  topic: string; ownerId: string; memberIds: string[]; softwareIds: string[];
+  topic: string; ownerId: string; memberIds: string[];
+  softwareIds: Array<{ name: string; executable: string } | string>;
   activeHostId?: string; createdAt: string;
 }
 
 export interface CreateGroupBody {
   name: string; institution: string;
   faculty: string; department: string; program: string;
-  topic: string; softwareIds: string[];
+  topic: string; softwareIds: Array<{ name: string; executable: string }>;
 }
 
 export interface Contribution {

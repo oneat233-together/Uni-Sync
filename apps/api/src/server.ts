@@ -51,6 +51,7 @@ const webOrigins = [
   .filter(Boolean);
 await app.register(cors, {
   origin: [...new Set(webOrigins)],
+  methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
   credentials: true,
 });
 await app.register(rateLimit, { max: 120, timeWindow: "1 minute" });

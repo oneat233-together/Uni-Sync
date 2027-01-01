@@ -591,7 +591,9 @@ export default function WorkspacePage({ params }: { params: Promise<{ code: stri
           <article className="card">
             <h3 style={{ margin: "0 0 12px" }}>Software stack</h3>
             <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
-              {(group?.softwareIds.length ? group.softwareIds : ["Microsoft Word", "VS Code", "Draw.io"]).slice(0, 10).map((sw) => (
+              {(group?.softwareIds.length
+                ? group.softwareIds.map((sw) => typeof sw === "string" ? sw : sw.name)
+                : ["Microsoft Word", "VS Code", "Draw.io"]).slice(0, 10).map((sw) => (
                 <span
                   key={sw}
                   style={{

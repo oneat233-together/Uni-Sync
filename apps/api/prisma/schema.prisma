@@ -271,6 +271,7 @@ model Group {
   activeHostId  String?      @map("active_host_id") @db.Uuid
   backupHostId  String?      @map("backup_host_id") @db.Uuid
   snapshotMode  Boolean      @default(false) @map("snapshot_mode")
+  softwareIds   Json         @default("[]") @map("software_ids") @db.JsonB
   createdAt     DateTime     @default(now()) @map("created_at")
 
   institution Institution      @relation(fields: [institutionId], references: [id])

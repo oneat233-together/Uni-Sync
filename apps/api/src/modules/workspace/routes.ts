@@ -206,13 +206,19 @@ async function workspacePlugin(fastify: FastifyInstance): Promise<void> {
       department: z.string(),
       program: z.string(),
       topic: z.string(),
-      softwareIds: z.array(z.string()).default([]),
+      softwareIds: z.array(z.union([
+        z.string(),
+        z.object({ name: z.string().trim().min(1), executable: z.string().trim().default("") }),
+      ])).default([]),
     }).parse(request.body);
     const ownerId = request.user.sub;
 
+    const softwareIds = body.softwareIds.map((entry) =>
+      typeof entry === "string" ? { name: entry, executable: "" } : entry
+    );
     const group = pgStore()
-      ? await pgStore()!.createGroup({ ...body, ownerId, memberIds: [ownerId] })
-      : memStore()!.createGroup({ ...body, ownerId, memberIds: [ownerId] });
+      ? await pgStore()!.createGroup({ ...body, softwareIds, ownerId, memberIds: [ownerId] })
+      : memStore()!.createGroup({ ...body, softwareIds, ownerId, memberIds: [ownerId] });
 
     await audit({
       actorId: ownerId,

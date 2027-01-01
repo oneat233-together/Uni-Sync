@@ -26,7 +26,7 @@ export interface Group {
   topic: string;
   ownerId: string;
   memberIds: string[];
-  softwareIds: string[];
+  softwareIds: Array<{ name: string; executable: string }>;
   activeHostId?: string;
   createdAt: string;
 }

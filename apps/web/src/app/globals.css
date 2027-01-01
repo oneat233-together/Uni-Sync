@@ -856,6 +856,10 @@ html[data-theme="day"] .skeleton {
 .sev-suggest  { color: var(--success); }
 
 /* ── Assistant chat panel ── */
+.leaflet-container {
+  z-index: 1;
+}
+
 .assistant-fab {
   position: fixed; right: 22px; bottom: 86px; z-index: 60;
   width: 52px; height: 52px; border-radius: 50%;

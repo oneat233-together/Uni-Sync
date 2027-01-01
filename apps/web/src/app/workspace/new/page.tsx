@@ -78,7 +78,9 @@ export default function NewWorkspacePage() {
   const [facultySoftware, setFacultySoftware] = useState<RegistrySoftware[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [customSoftware, setCustomSoftware] = useState("");
-  const [customList, setCustomList] = useState<string[]>([]);
+  const [customExecutable, setCustomExecutable] = useState("");
+  const [customList, setCustomList] = useState<Array<{ name: string; executable: string }>>([]);
+  const [executableByName, setExecutableByName] = useState<Record<string, string>>({});
   const [topic, setTopic] = useState("");
   const [groupName, setGroupName] = useState("");
 
@@ -116,12 +118,14 @@ export default function NewWorkspacePage() {
   };
 
   const addCustom = () => {
-    const val = customSoftware.trim();
-    if (!val) return;
-    setCustomList((prev) => [...prev, val]);
-    setSelected((prev) => new Set([...prev, val]));
+    const name = customSoftware.trim();
+    const executable = customExecutable.trim();
+    if (!name) return;
+    setCustomList((prev) => [...prev, { name, executable }]);
+    setSelected((prev) => new Set([...prev, name]));
     setCustomSoftware("");
-    toast(`"${val}" added`, "success");
+    setCustomExecutable("");
+    toast(`"${name}" added`, "success");
   };
 
   const goToStep3 = async () => {
@@ -166,7 +170,12 @@ export default function NewWorkspacePage() {
           department,
           program,
           topic,
-          softwareIds: [...selected, ...customList],
+          softwareIds: [
+            ...[...selected]
+              .filter((name) => !customList.some((custom) => custom.name === name))
+              .map((name) => ({ name, executable: executableByName[name] ?? "" })),
+            ...customList,
+          ],
         },
         token
       );
@@ -236,6 +245,15 @@ export default function NewWorkspacePage() {
                 </a>
               )}
             </div>
+          )}
+          {checked && isRemote && (
+            <input
+              placeholder="Executable path or name"
+              value={executableByName[sw.name] ?? ""}
+              onClick={(e) => e.stopPropagation()}
+              onChange={(e) => setExecutableByName((prev) => ({ ...prev, [sw.name]: e.target.value }))}
+              style={{ width: "100%", marginTop: 8, fontSize: "0.76rem" }}
+            />
           )}
         </div>
         {sw.providerUrl && (
@@ -339,19 +357,30 @@ export default function NewWorkspacePage() {
 
                   <div className="field">
                     <label><Plus size={12} style={{ verticalAlign: "-2px" }} /> Add custom software</label>
-                    <div style={{ display: "flex", gap: 8 }}>
+                    <div style={{ display: "grid", gap: 8 }}>
                       <input
                         placeholder="e.g. ETAP, Mastercam, CATIA…"
                         value={customSoftware}
                         onChange={(e) => setCustomSoftware(e.target.value)}
                         onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addCustom())}
                       />
+                      <input
+                        placeholder="Executable path or name, e.g. C:\Program Files\ETAP\ETAP.exe"
+                        value={customExecutable}
+                        onChange={(e) => setCustomExecutable(e.target.value)}
+                        onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addCustom())}
+                      />
                       <button type="button" className="button secondary" onClick={addCustom}>Add</button>
                     </div>
                     {customList.length > 0 && (
-                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
-                        {customList.map((s) => (
-                          <span key={s} className="pill" style={{ fontSize: "0.74rem" }}>{s}</span>
+                      <div style={{ display: "grid", gap: 6, marginTop: 8 }}>
+                        {customList.map((custom) => (
+                          <div key={custom.name} className="surface-recessed" style={{ padding: "8px 10px", fontSize: "0.76rem" }}>
+                            <strong>{custom.name}</strong>
+                            <div className="muted" style={{ marginTop: 3, wordBreak: "break-all" }}>
+                              {custom.executable || "Executable path not provided"}
+                            </div>
+                          </div>
                         ))}
                       </div>
                     )}

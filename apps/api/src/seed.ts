@@ -50,7 +50,12 @@ export async function seedDemoData(): Promise<void> {
     program: "HND Computer Science",
     topic: "AI-Based Attendance System",
     memberIds: [ama.id, kwame.id, rep.id],
-    softwareIds: ["Microsoft Word", "VS Code", "Draw.io", "MATLAB"],
+    softwareIds: [
+      { name: "Microsoft Word", executable: "" },
+      { name: "VS Code", executable: "code" },
+      { name: "Draw.io", executable: "" },
+      { name: "MATLAB", executable: "matlab" },
+    ],
   });
   group.activeHostId = kwame.id;
   group.code = DEMO.groupCode;

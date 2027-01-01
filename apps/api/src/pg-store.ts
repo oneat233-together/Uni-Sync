@@ -393,37 +393,50 @@ export class PgStore {
   async createGroup(input: Omit<Group, "id" | "code" | "createdAt">): Promise<Group> {
     const code = `ATU-${input.program.slice(0, 3).toUpperCase()}-${randomBytes(3).toString("hex").toUpperCase()}`;
 
-    // Resolve institution and program IDs (simplified — look up by name)
+    const institutionCode = input.institution === "Accra Technical University"
+      ? "ATU"
+      : input.institution.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12) || "INST";
     const institution = await queryOne<{ id: string }>(
-      `SELECT id FROM institutions WHERE name = $1`,
-      [input.institution]
+      `INSERT INTO institutions (id, code, name)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name
+       RETURNING id`,
+      [randomUUID(), institutionCode, input.institution]
     );
+    const faculty = await queryOne<{ id: string }>(
+      `INSERT INTO faculties (id, institution_id, name)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (institution_id, name) DO UPDATE SET name = EXCLUDED.name
+       RETURNING id`,
+      [randomUUID(), institution!.id, input.faculty]
+    );
+    const department = await queryOne<{ id: string }>(
+      `INSERT INTO departments (id, faculty_id, name)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (faculty_id, name) DO UPDATE SET name = EXCLUDED.name
+       RETURNING id`,
+      [randomUUID(), faculty!.id, input.department]
+    );
+    const level = input.program.split(/\s+/)[0] || "HND";
     const program = await queryOne<{ id: string }>(
-      `SELECT p.id FROM programs p
-       JOIN departments d ON d.id = p.department_id
-       JOIN faculties f ON f.id = d.faculty_id
-       WHERE p.name = $1 AND f.name = $2`,
-      [input.program, input.faculty]
+      `INSERT INTO programs (id, department_id, name, level)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (department_id, name, level) DO UPDATE SET name = EXCLUDED.name
+       RETURNING id`,
+      [randomUUID(), department!.id, input.program, level]
     );
-
-    const instId = institution?.id;
-    const progId = program?.id;
-
-    if (!instId || !progId) {
-      // Fall back — insert with text columns (MVP)
-      throw new Error(
-        `Institution or program not found in registry: ${input.institution} / ${input.program}`
-      );
-    }
 
     const row = await queryOne<Group>(
-      `INSERT INTO groups (id, code, name, institution_id, program_id, topic, owner_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
+      `INSERT INTO groups (id, code, name, institution_id, program_id, topic, owner_id, software_ids)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)
        RETURNING id, code, name, topic,
                  owner_id AS "ownerId",
                  active_host_id AS "activeHostId",
                  created_at AS "createdAt"`,
-      [randomUUID(), code, input.name, instId, progId, input.topic, input.ownerId]
+      [
+        randomUUID(), code, input.name, institution!.id, program!.id,
+        input.topic, input.ownerId, JSON.stringify(input.softwareIds),
+      ]
     );
 
     // Insert owner as member
@@ -454,7 +467,8 @@ export class PgStore {
               f.name AS faculty,
               d.name AS department,
               p.name AS program,
-              ARRAY(SELECT user_id FROM group_members WHERE group_id = g.id) AS "memberIds"
+              ARRAY(SELECT user_id FROM group_members WHERE group_id = g.id) AS "memberIds",
+              g.software_ids AS "softwareIds"
        FROM groups g
        JOIN institutions i ON i.id = g.institution_id
        JOIN programs p ON p.id = g.program_id
@@ -476,7 +490,7 @@ export class PgStore {
               d.name AS department,
               p.name AS program,
               ARRAY(SELECT gm.user_id FROM group_members gm WHERE gm.group_id = g.id) AS "memberIds",
-              ARRAY[]::text[] AS "softwareIds"
+              g.software_ids AS "softwareIds"
        FROM groups g
        JOIN institutions i ON i.id = g.institution_id
        JOIN programs p ON p.id = g.program_id
