@@ -47,6 +47,8 @@ export function missingApiProductionConfig(env: Environment = process.env): stri
   if (env.GUACAMOLE_URL && !isHttpsUrl(env.GUACAMOLE_URL)) missing.push("GUACAMOLE_URL");
   if (env.GUACAMOLE_URL && !env.GUACAMOLE_ADMIN_USER?.trim()) missing.push("GUACAMOLE_ADMIN_USER");
   if (env.GUACAMOLE_URL && !env.GUACAMOLE_ADMIN_PASSWORD?.trim()) missing.push("GUACAMOLE_ADMIN_PASSWORD");
+  if (env.GUACAMOLE_URL && !env.GUACAMOLE_RDP_USERNAME?.trim()) missing.push("GUACAMOLE_RDP_USERNAME");
+  if (env.GUACAMOLE_URL && !env.GUACAMOLE_RDP_PASSWORD?.trim()) missing.push("GUACAMOLE_RDP_PASSWORD");
   if (!env.GOOGLE_CLIENT_ID?.trim()) missing.push("GOOGLE_CLIENT_ID");
   if (!env.GOOGLE_CLIENT_SECRET?.trim()) missing.push("GOOGLE_CLIENT_SECRET");
   if (!env.GOOGLE_REFRESH_TOKEN?.trim()) missing.push("GOOGLE_REFRESH_TOKEN");

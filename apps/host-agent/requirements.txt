@@ -10,6 +10,7 @@ psutil>=6.1.1
 
 # API communication
 requests>=2.32.3
+paramiko>=3.5.0
 
 # WebRTC streaming (heavy — only needed if streaming is enabled)
 aiortc>=1.9.0

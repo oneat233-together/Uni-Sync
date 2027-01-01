@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import threading
 import time
+import json
 from pathlib import Path
 from typing import Optional
 
@@ -148,7 +149,25 @@ def _poll_host_commands(group_id: str) -> None:
             if not command:
                 continue
             try:
-                _launch_command(command["command"])
+                command_type = command.get("commandType")
+                command_text = command["command"]
+                if command_type == "launch":
+                    _launch_command(command_text)
+                elif command_type == "sync_root":
+                    sync_data = json.loads(command_text)
+                    if sync_data.get("mechanism") == "smb":
+                        from sync_engine import full_host_transfer
+                        full_host_transfer(Path(sync_data["source"]), Path(sync_data["destination"]))
+                    elif sync_data.get("mechanism") == "sftp":
+                        _sync_sftp(sync_data)
+                    elif sync_data.get("mechanism") == "cloud":
+                        _sync_cloud(sync_data)
+                    else:
+                        raise ValueError("Unsupported sync mechanism")
+                elif command_type == "open_project":
+                    os.startfile(command_text)
+                else:
+                    raise ValueError("Unsupported command type")
                 requests.post(
                     f"{API_BASE}/groups/{group_id}/host-command-complete",
                     json={"commandId": command["commandId"], "status": "completed"},
@@ -168,6 +187,45 @@ def _poll_host_commands(group_id: str) -> None:
                 ).raise_for_status()
         except requests.RequestException as exc:
             print(f"[UniSync] Host command poll failed: {exc}")
+
+
+def _sync_sftp(data: dict) -> None:
+    import paramiko
+    client = paramiko.Transport((data["host"], int(data.get("port", 22))))
+    client.connect(username=data["username"], password=data.get("password", ""))
+    sftp = paramiko.SFTPClient.from_transport(client)
+    local_root = Path(data["source"])
+    remote_root = data["destination"]
+    for path in local_root.rglob("*"):
+        if path.is_file():
+            rel = path.relative_to(local_root).as_posix()
+            remote = f"{remote_root.rstrip('/')}/{rel}"
+            parent = remote.rsplit("/", 1)[0]
+            try:
+                sftp.mkdir(parent)
+            except OSError:
+                pass
+            sftp.put(str(path), remote)
+    sftp.close()
+    client.close()
+
+
+def _sync_cloud(data: dict) -> None:
+    base = data["supabaseUrl"].rstrip("/")
+    key = data["serviceKey"]
+    bucket = data["bucket"]
+    prefix = data["prefix"].strip("/")
+    local_root = Path(data["source"])
+    for path in local_root.rglob("*"):
+        if path.is_file():
+            rel = path.relative_to(local_root).as_posix()
+            object_path = f"{prefix}/{rel}" if prefix else rel
+            requests.post(
+                f"{base}/storage/v1/object/{bucket}/{object_path}",
+                headers={"Authorization": f"Bearer {key}", "Content-Type": "application/octet-stream"},
+                data=path.read_bytes(),
+                timeout=30,
+            ).raise_for_status()
 
 
 # ── Disk space ────────────────────────────────────────────────────────────────

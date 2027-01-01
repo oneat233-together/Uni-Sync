@@ -70,7 +70,6 @@ function sanitizeFilename(filename: string): string {
     .slice(0, 255);
   return normalized || "unnamed-file";
 }
-
 function safeExtension(filename: string): string {
   const lower = filename.toLowerCase();
   return Object.keys(UPLOAD_MIME_TYPES)
@@ -479,25 +478,74 @@ async function workspacePlugin(fastify: FastifyInstance): Promise<void> {
     const group = await getGroup(id);
     if (!group) return reply.status(404).send({ error: "Group not found" });
     if (!isGroupMember(group, request.user.sub)) return reply.status(403).send({ error: "Forbidden" });
-    const hostUserId = group.activeHostId;
-    if (!hostUserId) return reply.status(503).send({ error: "No active host is assigned to this workspace" });
+    let hostUserId = group.activeHostId;
+    if (body.softwareName) {
+      const selected = await queryOne<{ hostUserId: string }>(
+        `SELECT user_id AS "hostUserId" FROM host_capabilities
+         WHERE group_id=$1 AND lower(software_name)=lower($2)
+           AND reported_at >= now()-interval '2 minutes'
+         ORDER BY reported_at DESC LIMIT 1`,
+        [id, body.softwareName]
+      );
+      hostUserId = selected?.hostUserId ?? hostUserId;
+    }
+    if (!hostUserId) return reply.status(503).send({ error: "No active or software host is available" });
     if (body.memberId && body.memberId !== hostUserId) {
       return reply.status(400).send({ error: "The requested member is not the active host" });
     }
     if (!pgStore()) return reply.status(503).send({ error: "RDP bridge requires persistent database storage" });
 
-    const report = await pgStore()!.getHostAgentReport(id, hostUserId);
+    const report = body.softwareName
+      ? await queryOne<{
+          tailscaleIp: string | null;
+          rdpEnabled: boolean;
+          executablePath: string | null;
+        }>(
+          `SELECT tailscale_ip AS "tailscaleIp", rdp_enabled AS "rdpEnabled",
+                  executable_path AS "executablePath"
+           FROM host_capabilities
+           WHERE group_id=$1 AND user_id=$2 AND lower(software_name)=lower($3)
+             AND reported_at >= now()-interval '2 minutes'
+           ORDER BY reported_at DESC LIMIT 1`,
+          [id, hostUserId, body.softwareName]
+        )
+      : await pgStore()!.getHostAgentReport(id, hostUserId);
     if (!report?.rdpEnabled || !report.tailscaleIp) {
       return reply.status(503).send({ error: "Host Agent has not reported a Tailscale IP and RDP capability" });
     }
     let launchCommand: string | undefined;
     if (body.softwareName) {
-      launchCommand = report.executablePaths[body.softwareName];
+      launchCommand = "executablePath" in report
+        ? report.executablePath ?? undefined
+        : report.executablePaths[body.softwareName];
       if (!launchCommand) {
         const software = (group.softwareIds as Array<{ name: string; executable: string }>).find(
           (entry) => entry.name.toLowerCase() === body.softwareName!.toLowerCase()
         );
         launchCommand = software?.executable || undefined;
+      }
+      await queryOne(
+        `UPDATE control_leases SET status='expired'
+         WHERE group_id=$1 AND host_user_id=$2 AND software_name=$3
+           AND status='active' AND lease_expires_at <= now()`,
+        [id, hostUserId, body.softwareName ?? "RDP"]
+      );
+      const existingLease = await queryOne<{ viewerUserId: string }>(
+        `SELECT viewer_user_id AS "viewerUserId" FROM control_leases
+         WHERE group_id=$1 AND host_user_id=$2 AND software_name=$3
+           AND status='active' AND lease_expires_at > now()`,
+        [id, hostUserId, body.softwareName ?? "RDP"]
+      );
+      if (existingLease && existingLease.viewerUserId !== request.user.sub) {
+        return reply.status(409).send({ error: "Control is leased by another viewer" });
+      }
+      if (!existingLease) {
+        await queryOne(
+          `INSERT INTO control_leases (
+             id,group_id,host_user_id,viewer_user_id,software_name,lease_expires_at,status
+           ) VALUES ($1,$2,$3,$4,$5,now()+interval '5 minutes','active')`,
+          [randomUUID(), id, hostUserId, request.user.sub, body.softwareName ?? "RDP"]
+        );
       }
       if (!launchCommand) {
         return reply.status(503).send({ error: "No executable path is configured for this software" });
@@ -537,8 +585,18 @@ async function workspacePlugin(fastify: FastifyInstance): Promise<void> {
     if (!guacamoleUrl || !adminUser || !adminPassword) {
       return reply.status(503).send({ error: "Guacamole browser RDP gateway is not configured" });
     }
-    const hostUserId = group.activeHostId;
-    if (!hostUserId) return reply.status(503).send({ error: "No active host is assigned" });
+    let hostUserId = group.activeHostId;
+    if (body.softwareName) {
+      const selected = await queryOne<{ hostUserId: string }>(
+        `SELECT user_id AS "hostUserId" FROM host_capabilities
+         WHERE group_id=$1 AND lower(software_name)=lower($2)
+           AND reported_at >= now()-interval '2 minutes'
+         ORDER BY reported_at DESC LIMIT 1`,
+        [id, body.softwareName]
+      );
+      hostUserId = selected?.hostUserId ?? hostUserId;
+    }
+    if (!hostUserId) return reply.status(503).send({ error: "No active or software host is available" });
     const capability = await queryOne<{
       tailscaleIp: string | null;
       rdpEnabled: boolean;
@@ -580,8 +638,8 @@ async function workspacePlugin(fastify: FastifyInstance): Promise<void> {
               port: "3389",
               security: "nla",
               "ignore-cert": "true",
-              username: "",
-              password: "",
+              username: process.env.GUACAMOLE_RDP_USERNAME ?? "",
+              password: process.env.GUACAMOLE_RDP_PASSWORD ?? "",
             },
             attributes: {
               "max-connections": "1",
@@ -613,6 +671,15 @@ async function workspacePlugin(fastify: FastifyInstance): Promise<void> {
       return reply.status(403).send({ error: "Only the active host can poll commands" });
     }
     if (!pgStore()) return { command: null };
+    const generic = await queryOne<{ commandId: string; commandType: string; command: string; softwareName: string | null }>(
+      `SELECT id AS "commandId", command_type AS "commandType", command,
+              software_name AS "softwareName"
+       FROM host_commands
+       WHERE group_id=$1 AND target_host_id=$2 AND status='pending'
+       ORDER BY created_at ASC LIMIT 1`,
+      [id, request.user.sub]
+    );
+    if (generic) return { command: generic };
     const command = await pgStore()!.getPendingHostCommand(id, request.user.sub);
     return { command };
   });
@@ -630,8 +697,42 @@ async function workspacePlugin(fastify: FastifyInstance): Promise<void> {
       return reply.status(403).send({ error: "Only the active host can complete commands" });
     }
     if (!pgStore()) return { saved: true };
+    const generic = await queryOne(
+      `UPDATE host_commands SET status=$4, error=$5, completed_at=now()
+       WHERE id=$3 AND group_id=$1 AND target_host_id=$2
+       RETURNING id`,
+      [id, request.user.sub, body.commandId, body.status, body.error ?? null]
+    );
+    if (generic) return { saved: true };
     await pgStore()!.completeHostCommand(id, request.user.sub, body.commandId, body.status, body.error);
     return { saved: true };
+  });
+
+  fastify.post("/groups/:id/host-command", async (request, reply) => {
+    await request.jwtVerify();
+    const { id } = z.object({ id: z.string() }).parse(request.params);
+    const body = z.object({
+      targetHostId: z.string().uuid(),
+      commandType: z.enum(["launch", "sync_root", "open_project"]),
+      softwareName: z.string().trim().min(1).max(120).optional(),
+      command: z.string().trim().min(1).max(4000),
+      projectRootPath: z.string().trim().max(500).optional(),
+    }).parse(request.body);
+    const group = await getGroup(id);
+    if (!group || !isGroupMember(group, request.user.sub)) return reply.status(403).send({ error: "Forbidden" });
+    const command = await queryOne<{ id: string }>(
+      `INSERT INTO host_commands (
+         id, group_id, target_host_id, viewer_user_id, command_type,
+         software_name, command, project_root_path, status
+       )
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'pending')
+       RETURNING id`,
+      [
+        randomUUID(), id, body.targetHostId, request.user.sub, body.commandType,
+        body.softwareName ?? null, body.command, body.projectRootPath ?? null,
+      ]
+    );
+    return reply.code(201).send(command);
   });
 
   // ── Multi-host capability registry / project host selection ───────────────
@@ -734,13 +835,29 @@ async function workspacePlugin(fastify: FastifyInstance): Promise<void> {
     }).parse(request.body);
     const group = await getGroup(id);
     if (!group || !isGroupMember(group, request.user.sub)) return reply.status(403).send({ error: "Forbidden" });
+    await queryOne(
+      `UPDATE control_leases SET status='expired'
+       WHERE group_id=$1 AND host_user_id=$2 AND software_name=$3
+         AND status='active' AND lease_expires_at <= now()`,
+      [id, body.hostUserId, body.softwareName]
+    );
+    const existing = await queryOne<{ viewerUserId: string; expiresAt: string }>(
+      `SELECT viewer_user_id AS "viewerUserId", lease_expires_at AS "expiresAt"
+       FROM control_leases
+       WHERE group_id=$1 AND host_user_id=$2 AND software_name=$3
+         AND status='active' AND lease_expires_at > now()`,
+      [id, body.hostUserId, body.softwareName]
+    );
+    if (existing) {
+      if (existing.viewerUserId !== request.user.sub) {
+        return reply.status(409).send({ error: "Control is already leased by another viewer" });
+      }
+      return existing;
+    }
     const lease = await queryOne(
       `INSERT INTO control_leases (id,group_id,host_user_id,viewer_user_id,software_name,lease_expires_at,status)
        VALUES ($1,$2,$3,$4,$5,now()+($6::text||' seconds')::interval,'active')
-       ON CONFLICT (group_id,host_user_id,software_name)
-       WHERE status='active'
-       DO UPDATE SET viewer_user_id=EXCLUDED.viewer_user_id,
-         lease_expires_at=EXCLUDED.lease_expires_at, status='active'
+       ON CONFLICT DO NOTHING
        RETURNING id, lease_expires_at AS "expiresAt"`,
       [randomUUID(), id, body.hostUserId, request.user.sub, body.softwareName, body.seconds]
     );
